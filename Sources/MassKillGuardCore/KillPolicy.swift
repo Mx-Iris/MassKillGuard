@@ -128,3 +128,18 @@ public enum Verdict: Equatable, Sendable {
         case protectedProgram(ProgramIdentity)
     }
 }
+
+extension KillPolicy {
+    /// Reads a policy in which any part may be missing.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let standard = KillPolicy()
+        try self.init(
+            programLimit: container.decodeIfPresent(Int.self, forKey: .programLimit) ?? standard.programLimit,
+            agentSessionLimit: container.decodeIfPresent(Int.self, forKey: .agentSessionLimit) ?? standard.agentSessionLimit,
+            windowSeconds: container.decodeIfPresent(Double.self, forKey: .windowSeconds) ?? standard.windowSeconds,
+            agentProgramNames: container.decodeIfPresent(Set<String>.self, forKey: .agentProgramNames) ?? standard.agentProgramNames,
+            protectedCommands: container.decodeIfPresent([[String]].self, forKey: .protectedCommands) ?? standard.protectedCommands
+        )
+    }
+}

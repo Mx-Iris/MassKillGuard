@@ -1,0 +1,46 @@
+import Dispatch
+import Foundation
+import MassKillGuardCore
+import os
+import ProcessInformationCore
+
+/// What both layers share.
+final class GuardContext: Sendable {
+    let configuration: ConfigurationStore
+    let pass: Pass
+    let bursts = SignalBursts()
+
+    private let log: EventLog
+    private let notifier = UserNotifier()
+    private let window = OSAllocatedUnfairLock(initialState: KillWindow())
+
+    init(paths: GuardPaths) {
+        configuration = ConfigurationStore(url: paths.configuration)
+        pass = Pass(url: paths.pass)
+        log = EventLog(url: paths.log)
+    }
+
+    private static var now: Double {
+        Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000
+    }
+
+    /// Puts a signal down to its sources and decides about it.
+    func add(
+        _ target: KillTarget, from sources: [ProcessIdentifier], policy: KillPolicy
+    ) -> (verdict: Verdict, targets: [KillTarget]) {
+        window.withLock { $0.verdict(adding: target, from: sources, at: Self.now, policy: policy) }
+    }
+
+    /// Lets all signals of a process through until it is quiet.
+    func exempt(_ source: ProcessIdentifier) {
+        window.withLock { $0.exempt(source, at: Self.now) }
+    }
+
+    /// Writes an event down, and tells the user when something was stopped.
+    func report(_ event: LoggedEvent, source: ProcessIdentifier) {
+        log.append(event)
+        if event.outcome == .stopped {
+            notifier.notify(about: event, source: event.herdrPane ?? "\(source)")
+        }
+    }
+}

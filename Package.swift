@@ -42,6 +42,13 @@ let package = Package(
             ],
             swiftSettings: swiftSettings
         ),
+        // Ends real processes to see who is spared. Only runs in a virtual machine;
+        // see Scripts/run-virtual-machine-checks.zsh.
+        .executableTarget(
+            name: "mass-kill-guard-checks",
+            dependencies: ["MassKillGuardCore", processInformationCore],
+            swiftSettings: swiftSettings
+        ),
         .target(
             name: "TestingSupport",
             dependencies: ["MassKillGuardCore", processInformationCore],

@@ -7,6 +7,7 @@
 #                              unless it is running already.
 #   --only <text>              Run only the checks whose name contains the text, and no unit tests.
 #   --tests-only               Run only the unit tests.
+#   --allow-dangerous          Also run the checks that end everything on the machine if the guard fails.
 #   --scratch-path <path>      Where SwiftPM builds.
 #
 # Nothing is ever run on this Mac; it only builds. The checks end processes for real, so use a
@@ -21,13 +22,14 @@
 set -u
 packageDirectory=${0:A:h:h}
 host=${1:?usage: run-virtual-machine-checks.zsh <user@host> [options]}; shift
-machine= only= runsTests=true runsChecks=true
+machine= only= runsTests=true runsChecks=true danger=
 scratchPath=$packageDirectory/.build
 while (( $# )); do
     case $1 in
         --virtual-machine) machine=$2; shift 2 ;;
         --only) only=$2; runsTests=false; shift 2 ;;
         --tests-only) runsChecks=false; shift ;;
+        --allow-dangerous) danger="ALLOWS_DANGEROUS_CHECKS=1"; shift ;;
         --scratch-path) scratchPath=$2; shift 2 ;;
         *) print -u2 "unknown option: $1"; exit 64 ;;
     esac
@@ -89,7 +91,7 @@ if $runsChecks; then
     # The checks keep going when the connection ends, so their output goes through a file.
     ssh $connection $host "
         cd mass-kill-guard-run
-        sudo -n ./mass-kill-guard-checks ./mass-kill-guard ${(qq)only} < /dev/null > checks.log 2>&1; code=\$?
+        sudo -n $danger ./mass-kill-guard-checks ./mass-kill-guard ${(qq)only} < /dev/null > checks.log 2>&1; code=\$?
         cat checks.log; exit \$code" || result=1
 fi
 exit $result

@@ -1,0 +1,104 @@
+import ArgumentParser
+import Foundation
+
+/// Lets the next mass kill happen.
+struct Allow: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Lets one mass kill go ahead. Needs root.")
+
+    @OptionGroup var common: CommonOptions
+
+    @Option(name: .customLong("for"), help: "How many seconds the permission lasts.")
+    var seconds = 60
+
+    func validate() throws {
+        guard 1 ... 3600 ~= seconds else {
+            throw ValidationError("The permission can last from 1 to 3600 seconds.")
+        }
+    }
+
+    func run() throws {
+        try NeedsRoot.check()
+        try Pass(url: common.paths.pass).grant(until: Date(timeIntervalSinceNow: Double(seconds)))
+        print("the next mass kill within \(seconds) seconds goes ahead")
+    }
+}
+
+/// Starts to stop signals.
+struct Enforce: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Stops signals too, not only pkill and killall. Needs root."
+    )
+
+    @OptionGroup var common: CommonOptions
+
+    func run() throws {
+        try NeedsRoot.check()
+        try ConfigurationStore(url: common.paths.configuration).update { $0.signalMode = .enforce }
+        print("signals: enforcing")
+    }
+}
+
+/// Goes back to only writing signals down.
+struct Observe: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Only writes down which signals would be stopped. Needs root."
+    )
+
+    @OptionGroup var common: CommonOptions
+
+    func run() throws {
+        try NeedsRoot.check()
+        try ConfigurationStore(url: common.paths.configuration).update { $0.signalMode = .observe }
+        print("signals: observing")
+    }
+}
+
+/// Tells whether the guard works and what it has done.
+struct Status: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Shows whether the guard runs and what it did.")
+
+    @OptionGroup var common: CommonOptions
+
+    func run() throws {
+        guard let state = GuardState.read(common.paths.state) else {
+            print("not running")
+            throw ExitCode(1)
+        }
+        let mode = ConfigurationStore(url: common.paths.configuration).current.signalMode
+        print("running since \(state.startDate.formatted(.iso8601.dateSeparator(.dash).dateTimeSeparator(.space).year().month().day().time(includingFractionalSeconds: false)))")
+        print("pkill and killall: enforcing, signals: \(mode == .enforce ? "enforcing" : "observing")")
+        let events = EventLog(url: common.paths.log).events().filter { $0.date > Date(timeIntervalSinceNow: -7 * 86400) }
+        func count(_ outcome: LoggedEvent.Outcome) -> Int {
+            events.count { $0.outcome == outcome }
+        }
+        print("last 7 days: \(count(.stopped)) stopped, \(count(.observed)) would have been stopped, \(count(.allowed)) allowed")
+    }
+}
+
+/// Shows what was stopped.
+struct Log: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Shows the latest mass kills.")
+
+    @OptionGroup var common: CommonOptions
+
+    @Option(name: .shortAndLong, help: "How many to show.")
+    var number = 20
+
+    @Flag(help: "Print every detail as JSON, one event per line.")
+    var json = false
+
+    func run() throws {
+        for event in EventLog(url: common.paths.log).events().suffix(max(number, 0)) {
+            if json {
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                try print(String(decoding: encoder.encode(event), as: UTF8.self))
+                continue
+            }
+            let place = event.herdrPane.map { "herdr pane \($0)" } ?? event.workingDirectory ?? event.ancestors.first ?? "?"
+            print("\(event.date.formatted(date: .abbreviated, time: .standard))  \(event.outcome.rawValue)  \(event.shortCommand)")
+            print("    \(event.summary), \(place)")
+        }
+    }
+}
