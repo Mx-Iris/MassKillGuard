@@ -11,8 +11,8 @@ struct ExpressionSizeTests {
         #expect(ExpressionSize.estimate(pattern) == size)
     }
 
-    @Test("what takes gigabytes is recognized", arguments: [
-        "((((a{255}){255}){255}){255})", "(((a{255}){255}){255})", "(a{255}b{255}){255}", "a{99999999999999999999}{9999999}",
+    @Test("what takes gigabytes or minutes is recognized", arguments: [
+        "((((a{255}){255}){255}){255})", "(((a{255}){255}){255})", "(a{255}b{255}){255}", "((a?){50}){40}", "((a*){50}){40}",
     ])
     func huge(pattern: String) {
         #expect(ExpressionSize.estimate(pattern) > ExpressionSize.limit)

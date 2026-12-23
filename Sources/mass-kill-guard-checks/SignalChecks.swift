@@ -10,13 +10,15 @@ private func checkIsStopped(_ program: String, user: String? = nil, survivorCoun
     let guardian = try Guard(program: program, enforcesSignals: true)
     let targets = try Targets(programCount: 8, count: 40, user: user)
     defer { try? targets.end() }
-    try shell(script(targets))
+    let output = try shell(script(targets)).output
     let survivors = try targets.survivors()
     try expect(survivors.count >= survivorCount, "only \(survivors.count) of 40 survived")
-    let event = try guardian.events(atLeast: 1).last
-    try expectEqual(event?["layer"] as? String, "signal", "the layer in the log")
-    try expectEqual(event?["outcome"] as? String, "stopped", "the outcome in the log")
-    print("      \(survivors.count) of 40 survived, the log names \((event?["programs"] as? [String: Int])?.count ?? 0) programs")
+    guard let event = try? guardian.events(atLeast: 1).last else {
+        throw CheckFailure("nothing was logged, \(survivors.count) survived; the script says: \(output.prefix(300))")
+    }
+    try expectEqual(event["layer"] as? String, "signal", "the layer in the log")
+    try expectEqual(event["outcome"] as? String, "stopped", "the outcome in the log")
+    print("      \(survivors.count) of 40 survived, the log names \((event["programs"] as? [String: Int])?.count ?? 0) programs")
 }
 
 let signalChecks: [Check] = [
@@ -32,6 +34,17 @@ let signalChecks: [Check] = [
     },
     Check(name: "another language is stopped") { program in
         try checkIsStopped(program) { "perl -e 'kill 9, $_ for split /\\s+/, `pgrep -f \($0.pattern)`'" }
+    },
+    Check(name: "sudo for each process does not help, also in a terminal") { program in
+        try checkIsStopped(program) { "for p in $(pgrep -f \($0.pattern)); do sudo -n /bin/kill $p; done" }
+        // In a terminal sudo runs the command in a session of its own.
+        try checkIsStopped(program) {
+            "script -q /dev/null /bin/bash -c 'for p in $(pgrep -f \($0.pattern)); do sudo -n /bin/kill $p; done'"
+        }
+    },
+    Check(name: "the interpreters of the system are stopped too") { program in
+        try checkIsStopped(program) { "echo 'foreach p [exec pgrep -f \($0.pattern)] { catch { exec /bin/kill -9 $p } }' | /usr/bin/tclsh" }
+        try checkIsStopped(program) { "/usr/bin/ruby -e '`pgrep -f \($0.pattern)`.split.each { |p| Process.kill(9, p.to_i) rescue nil }'" }
     },
     Check(name: "ending everything of a user is stopped") { program in
         // The kernel asks about all of them before it ends the first.
@@ -65,7 +78,7 @@ let signalChecks: [Check] = [
         let guardian = try Guard(program: program, enforcesSignals: true)
         let targets = try Targets(programCount: 8, count: 40)
         defer { try? targets.end() }
-        try shell("(for i in $(seq 1 20); do pgrep -f \(targets.pattern) | xargs kill; sleep 0.4; done) > /dev/null 2>&1 < /dev/null & sleep 6")
+        try shell("(for i in $(seq 1 45); do pgrep -f \(targets.pattern) | xargs kill; sleep 0.4; done) > /dev/null 2>&1 < /dev/null & sleep 6")
         let event = try guardian.events(atLeast: 1).last
         try expectEqual(event?["outcome"] as? String, "stopped", "the outcome in the log")
         try expect(event?["workingDirectory"] as? String != nil, "the log does not say where")

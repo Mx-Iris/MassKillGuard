@@ -1,6 +1,7 @@
 import Foundation
-import MassKillGuardCore
+import FoundationToolbox
 import os
+import MassKillGuardCore
 
 /// The settings of the guard.
 struct GuardConfiguration: Codable, Equatable, Sendable {
@@ -34,10 +35,12 @@ struct InvalidConfiguration: Error, CustomStringConvertible {
 }
 
 /// Keeps the settings and reads them again when the file changes.
+@Loggable(subsystem: "local.mass-kill-guard")
 final class ConfigurationStore: Sendable {
     private struct State {
         var configuration = GuardConfiguration()
         var modificationTime: timespec?
+        var problem: String?
     }
 
     private let url: URL
@@ -56,21 +59,27 @@ final class ConfigurationStore: Sendable {
             if modificationTime?.tv_sec != state.modificationTime?.tv_sec
                 || modificationTime?.tv_nsec != state.modificationTime?.tv_nsec {
                 state.modificationTime = modificationTime
-                state.configuration = Self.read(url)
+                (state.configuration, state.problem) = Self.read(url)
             }
             return state.configuration
         }
     }
 
-    private static func read(_ url: URL) -> GuardConfiguration {
+    /// Why the settings of the file do not apply, if they do not.
+    var problem: String? {
+        _ = current
+        return state.withLock(\.problem)
+    }
+
+    private static func read(_ url: URL) -> (GuardConfiguration, problem: String?) {
         guard let data = try? Data(contentsOf: url) else {
-            return GuardConfiguration()
+            return (GuardConfiguration(), nil)
         }
         do {
-            return try JSONDecoder().decode(GuardConfiguration.self, from: data)
+            return try (JSONDecoder().decode(GuardConfiguration.self, from: data), nil)
         } catch {
-            FileHandle.standardError.write(Data("using the standard settings, \(url.path) is invalid: \(error)\n".utf8))
-            return GuardConfiguration()
+            #log(.error, "using the standard settings, \(url.path, privacy: .public) is invalid: \(error, privacy: .public)")
+            return (GuardConfiguration(), "\(url.path) cannot be understood: \(error)")
         }
     }
 

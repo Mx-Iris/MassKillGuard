@@ -48,11 +48,4 @@ final class GuardContext: Sendable {
             }
         }
     }
-
-    /// Writes a line to the log of the service.
-    func note(_ text: String) {
-        reports.async {
-            FileHandle.standardError.write(Data("\(Date().formatted(.iso8601)) \(text)\n".utf8))
-        }
-    }
 }

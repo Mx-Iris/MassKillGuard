@@ -21,9 +21,9 @@ public struct KillCommand: Equatable, Sendable {
     /// Reads the arguments the way the tool does.
     ///
     /// - Parameter arguments: The arguments without the name of the program.
-    /// - Returns: `nil` when the tool would not end several processes at once:
-    ///   it rejects its arguments, only lists, asks before each process, or
-    ///   can only ever pick one.
+    /// - Returns: `nil` when the tool does no harm by itself: it rejects its
+    ///   arguments, only lists, asks before each process, or picks a single one
+    ///   that a file names.
     public init?(tool: Tool, arguments: [String]) {
         let command = switch tool {
         case .pkill: try? Self.pkill(arguments)
@@ -119,8 +119,9 @@ extension KillCommand {
         guard !checksLock || selection.picksUnknownProcess else {
             throw Harmless.invalidArguments
         }
-        // Everything but one is a lot; one alone is not.
-        if selection.age != nil || selection.picksUnknownProcess, !selection.isInverted {
+        // Everything but the one in the file is a lot. The one alone is not, and
+        // nobody knows here which it is.
+        if selection.picksUnknownProcess, !selection.isInverted {
             throw Harmless.picksOne
         }
         selection.patterns = scanner.operands

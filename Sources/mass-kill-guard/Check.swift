@@ -1,4 +1,5 @@
 import ArgumentParser
+import Darwin
 import MassKillGuardCore
 import ProcessInformationCore
 import System
@@ -26,6 +27,8 @@ struct Check: ParsableCommand {
             print(list ? "" : "harmless: it does not end several processes at once", terminator: list ? "" : "\n")
             return
         }
+        // The tools compare names in the language of whoever runs them.
+        setlocale(LC_ALL, "")
         let snapshot = try ProcessSnapshot.current()
         if list {
             let processes = killCommand.selection.processes(in: snapshot, pickedBy: .current) ?? []

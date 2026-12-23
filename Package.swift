@@ -24,6 +24,7 @@ let package = Package(
         .package(path: "/Volumes/Repositories/Private/Personal/Library/macOS/swift-endpoint-security"),
         .package(url: "https://github.com/Mx-Iris/swift-proc.git", from: "0.1.0"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
+        .package(url: "https://github.com/Mx-Iris/FrameworkToolbox.git", from: "0.22.0"),
     ],
     targets: [
         // What a kill would do and whether that is too much. Needs no root and
@@ -39,6 +40,7 @@ let package = Package(
                 "MassKillGuardCore",
                 .product(name: "EndpointSecurityEvents", package: "swift-endpoint-security"),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
+                .product(name: "FoundationToolbox", package: "FrameworkToolbox"),
             ],
             swiftSettings: swiftSettings
         ),

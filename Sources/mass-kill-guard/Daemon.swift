@@ -1,6 +1,8 @@
 import ArgumentParser
 import EndpointSecurityEvents
 import Foundation
+import FoundationToolbox
+import os
 import MassKillGuardCore
 import ProcessInformationCore
 
@@ -28,6 +30,7 @@ struct GuardState: Codable, Sendable {
 }
 
 /// Runs the guard. `launchd` starts this.
+@Loggable(subsystem: "local.mass-kill-guard")
 struct Daemon: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Runs the guard. launchd does this.", shouldDisplay: false)
 
@@ -37,6 +40,8 @@ struct Daemon: AsyncParsableCommand {
         try NeedsRoot.check()
         // Whoever starts the guard reads its output through a pipe or a file.
         setvbuf(stdout, nil, _IOLBF, 0)
+        // Otherwise expressions would take each byte for a character.
+        setlocale(LC_CTYPE, "UTF-8")
         let context = GuardContext(paths: common.paths)
         let launches = LaunchGuard(context: context)
         let signals = SignalGuard(context: context)
@@ -47,7 +52,13 @@ struct Daemon: AsyncParsableCommand {
         try client.authorize(.exec, fallback: .allow) { await launches.decide($0) }
         try client.authorize(.signal, fallback: .allow) { await signals.decide($0) }
 
-        try common.paths.state.write(JSONEncoder().encode(GuardState.current))
+        // Only `status` needs this, so the guard does its work without it.
+        do {
+            try common.paths.state.write(JSONEncoder().encode(GuardState.current))
+        } catch {
+            #log(.error, "cannot write the state: \(error, privacy: .public)")
+        }
+        // For whoever has started the guard and waits for it.
         print("ready")
         while !Task.isCancelled {
             try await Task.sleep(for: .seconds(86400))

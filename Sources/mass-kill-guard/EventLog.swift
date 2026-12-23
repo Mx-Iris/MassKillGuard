@@ -1,6 +1,7 @@
 import Foundation
-import MassKillGuardCore
+import FoundationToolbox
 import os
+import MassKillGuardCore
 
 /// One kill that was too much.
 struct LoggedEvent: Codable, Equatable, Sendable {
@@ -42,12 +43,22 @@ struct LoggedEvent: Codable, Equatable, Sendable {
         return command.count > 120 ? command.prefix(119) + "…" : command
     }
 
+    /// What was stopped, in a sentence.
+    var explanation: String {
+        switch layer {
+        case .launch: "\(shortCommand) would have ended \(summary)"
+        // Some of them have ended before there were too many.
+        case .signal: "\(shortCommand) was stopped while it tried to end \(summary)"
+        }
+    }
+
     var summary: String {
         "\(processCount) process\(processCount == 1 ? "" : "es") of \(programs.count) program\(programs.count == 1 ? "" : "s")"
     }
 }
 
 /// Writes events to a file, one JSON object per line.
+@Loggable(subsystem: "local.mass-kill-guard")
 final class EventLog: Sendable {
     private let url: URL
     private let sizeLimit: Int
@@ -81,7 +92,7 @@ final class EventLog: Sendable {
                 try file.seekToEnd()
                 try file.write(contentsOf: line)
             } catch {
-                FileHandle.standardError.write(Data("cannot write \(url.path): \(error)\n".utf8))
+                #log(.error, "cannot write \(self.url.path, privacy: .public): \(error, privacy: .public)")
             }
         }
     }

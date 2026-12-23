@@ -121,12 +121,21 @@ public struct ProcessSnapshot: Sendable {
     /// What one of these has started is their own, and ending it is tidying up.
     /// The session is the limit because the parent of that shell is the
     /// terminal, which has also started all other shells with everything in
-    /// them.
+    /// them. Only `sudo` does not end it: in a terminal it runs the command in a
+    /// new session, on behalf of the one it was started in.
     public func lineage(of identifier: ProcessIdentifier) -> [ProcessIdentifier] {
-        let session = processesByIdentifier[identifier]?.session
-        return [identifier] + ancestors(of: identifier).prefix { ancestor in
-            ancestor.identifier != .launchd && ancestor.session == session
-        }.map(\.identifier)
+        var lineage = [identifier]
+        var current = processesByIdentifier[identifier]
+        for ancestor in ancestors(of: identifier) {
+            guard let process = current, ancestor.identifier != .launchd,
+                  ancestor.session == process.session
+                      || SystemService.isSudo(ancestor.executablePath) && SystemService.isSudo(process.executablePath) else {
+                break
+            }
+            lineage.append(ancestor.identifier)
+            current = ancestor
+        }
+        return lineage
     }
 
     private static func kernelTable() throws -> [kinfo_proc] {

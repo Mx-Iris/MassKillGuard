@@ -75,10 +75,15 @@ struct PkillCommandTests {
 
     @Test("a command that cannot end several processes is none", arguments: [
         [], ["-f"], ["-Z", "x"], ["-u"], ["-u", "nobody-has-this-name", "x"], ["-u", "", "x"], ["-u", "1,,2", "x"],
-        ["-I", "x"], ["-q", "x"], ["-L", "x"], ["-d", ",", "x"], ["-F", "/tmp/pid"], ["-n", "x"], ["-o", "x"], ["-t", "no-such-terminal"],
+        ["-I", "x"], ["-q", "x"], ["-L", "x"], ["-d", ",", "x"], ["-F", "/tmp/pid"], ["-t", "no-such-terminal"],
     ])
     func harmless(arguments: [String]) {
         #expect(KillCommand(tool: .pkill, arguments: arguments) == nil)
+    }
+
+    @Test("one process alone can be worth protecting", arguments: ["-n", "-o"])
+    func single(option: String) {
+        #expect(parse(option, "x")?.selection.age != nil)
     }
 
     @Test("-l prints and still ends, and -v turns the newest into everything else")

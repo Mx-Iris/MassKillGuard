@@ -11,8 +11,18 @@ public enum DeadlySignal {
 /// Programs of the system that end others as a part of their work, for
 /// instance when somebody logs out.
 public enum SystemService {
+    /// Not all of `/System` is one: the interpreters of Tcl, Ruby and JavaScript
+    /// and apps such as Terminal are there too, and do what people tell them.
+    private static let directories: [FilePath] = [
+        "/sbin", "/usr/libexec", "/usr/sbin", "/System/Library/CoreServices", "/System/Library/PrivateFrameworks",
+    ]
+
     public static func contains(_ executablePath: FilePath) -> Bool {
-        ["/System", "/usr/libexec", "/usr/sbin", "/sbin"].contains { executablePath.starts(with: FilePath($0)) }
+        directories.contains(where: executablePath.starts(with:))
+    }
+
+    static func isSudo(_ executablePath: FilePath?) -> Bool {
+        executablePath == "/usr/bin/sudo"
     }
 }
 
@@ -45,10 +55,18 @@ extension ProcessIdentifier {
     /// The process and those that led to it within its session, right now; see
     /// ``ProcessSnapshot/lineage(of:)``.
     public func currentLineage() -> [ProcessIdentifier] {
-        let session = getsid(rawValue)
-        return [self] + currentAncestors().prefix { ancestor in
-            ancestor != .launchd && session != -1 && getsid(ancestor.rawValue) == session
+        var lineage = [self]
+        for ancestor in currentAncestors() {
+            let process = lineage[lineage.count - 1]
+            let session = getsid(process.rawValue)
+            guard ancestor != .launchd,
+                  session != -1 && session == getsid(ancestor.rawValue)
+                      || SystemService.isSudo(try? ancestor.executablePath()) && SystemService.isSudo(try? process.executablePath()) else {
+                break
+            }
+            lineage.append(ancestor)
         }
+        return lineage
     }
 
     private func kernelInformation() -> kinfo_proc? {

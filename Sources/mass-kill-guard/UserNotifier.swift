@@ -1,8 +1,10 @@
 import Foundation
+import FoundationToolbox
 import os
 
 /// Tells whoever is logged in. A command that is stopped only shows
 /// "Killed: 9" and cannot explain anything itself.
+@Loggable(subsystem: "local.mass-kill-guard")
 final class UserNotifier: Sendable {
     private let interval: TimeInterval
     private let lastTimes = OSAllocatedUnfairLock(initialState: [String: Date]())
@@ -23,9 +25,8 @@ final class UserNotifier: Sendable {
         guard isNew, let user = Self.loggedInUser() else {
             return
         }
-        let verb = event.layer == .launch ? "would have ended" : "went on to end"
         let place = event.herdrPane.map { "herdr pane \($0)" } ?? event.workingDirectory.map { "in \($0)" }
-        let body = ["\(event.shortCommand) \(verb) \(event.summary)", place, "To allow it: sudo mass-kill-guard allow"]
+        let body = [event.explanation, place, "To allow it: sudo mass-kill-guard allow"]
             .compactMap(\.self).joined(separator: ". ")
         // Starting these programs asks the guard itself, so never wait for them
         // while something waits for a decision.
@@ -61,7 +62,7 @@ final class UserNotifier: Sendable {
             try process.run()
             process.waitUntilExit()
         } catch {
-            FileHandle.standardError.write(Data("cannot notify: \(error)\n".utf8))
+            #log(.error, "cannot notify: \(error, privacy: .public)")
         }
     }
 }

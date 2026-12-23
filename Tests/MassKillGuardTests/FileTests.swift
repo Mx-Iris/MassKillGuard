@@ -47,6 +47,7 @@ struct ConfigurationStoreTests {
         try directory.paths.configuration.write(text)
         let store = ConfigurationStore(url: directory.paths.configuration)
         #expect(store.current == GuardConfiguration())
+        #expect(store.problem != nil)
         #expect(throws: InvalidConfiguration.self) {
             try store.update { $0.signalMode = .enforce }
         }
@@ -91,6 +92,10 @@ struct EventLogTests {
     func description() {
         #expect(event(1).shortCommand == #"pkill -f 'a "b" \ c'"#)
         #expect(event(1).summary == "3 processes of 2 programs")
+        #expect(event(1).explanation.hasSuffix("would have ended 3 processes of 2 programs"))
+        var signals = event(1)
+        signals.layer = .signal
+        #expect(signals.explanation.hasSuffix("was stopped while it tried to end 3 processes of 2 programs"))
     }
 }
 

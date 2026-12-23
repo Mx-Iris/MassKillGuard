@@ -79,31 +79,25 @@ public struct ProcessSelection: Equatable, Sendable {
     /// - Returns: `nil` when a pattern is not a valid regular expression, in
     ///   which case the command gives up, or when it is too large to try.
     public func processes(in snapshot: ProcessSnapshot, pickedBy command: ProcessIdentifier) -> [RunningProcess]? {
-        let matchers: [any NameMatcher]
-        let requiredMatcher: (any NameMatcher)?
-        do {
-            matchers = try patterns.map(makeMatcher)
-            requiredMatcher = try requiredName.map(makeRequiredMatcher)
-        } catch RegularExpression.Failure.invalid where name == .programName && needsArguments {
-            // killall warns and takes everything for a plain name instead.
-            var literal = self
-            literal.isLiteral = true
-            return literal.processes(in: snapshot, pickedBy: command)
-        } catch {
-            return nil
-        }
         let candidates = snapshot.processes.filter { process in
             process.identifier != command && !process.isKernelProcess
                 && !(needsArguments && process.arguments.isEmpty)
         }
         // The one process that is not known hardly matters among the others.
-        let matches = picksUnknownProcess ? [] : candidates.filter { process in
-            let text = text(of: process)
-            return satisfiesConditions(process, of: snapshot[command])
-                && (requiredMatcher?.matches(text) ?? true)
-                && (matchers.isEmpty || matchers.contains { $0.matches(text) })
+        var picked: Set<RunningProcess> = []
+        if !picksUnknownProcess {
+            let eligible = candidates.filter { satisfiesConditions($0, of: snapshot[command]) }
+            do {
+                picked = try matches(among: eligible)
+            } catch RegularExpression.Failure.invalid where needsArguments {
+                // killall warns and takes everything for a plain name instead.
+                var literal = self
+                literal.isLiteral = true
+                return literal.processes(in: snapshot, pickedBy: command)
+            } catch {
+                return nil
+            }
         }
-        var picked = Set(matches)
         if !includesAncestors {
             picked.subtract(snapshot.ancestors(of: command))
         }
@@ -116,6 +110,40 @@ public struct ProcessSelection: Equatable, Sendable {
             break
         }
         return candidates.filter { picked.contains($0) != isInverted }
+    }
+
+    /// The processes whose names match.
+    ///
+    /// The patterns come from anybody, and this runs as root. So it gives up on
+    /// large ones, keeps one compiled at a time, and does not take for ever.
+    private func matches(among processes: [RunningProcess]) throws -> Set<RunningProcess> {
+        if !isLiteral {
+            let size = (patterns + [requiredName].compactMap(\.self)).reduce(0) { size, pattern in
+                size > ExpressionSize.limit ? size : size + min(ExpressionSize.estimate(pattern), ExpressionSize.limit + 1)
+            }
+            guard size <= ExpressionSize.limit else {
+                throw RegularExpression.Failure.tooLarge
+            }
+        }
+        let end = ContinuousClock.now + .seconds(3)
+        func filter(_ processes: [RunningProcess], by matcher: any NameMatcher) throws -> [RunningProcess] {
+            try processes.filter { process in
+                guard ContinuousClock.now < end, !Task.isCancelled else {
+                    throw RegularExpression.Failure.tooSlow
+                }
+                return matcher.matches(text(of: process))
+            }
+        }
+        var processes = processes
+        if let requiredName {
+            processes = try filter(processes, by: makeRequiredMatcher(requiredName))
+        }
+        guard !patterns.isEmpty else {
+            return Set(processes)
+        }
+        return try patterns.reduce(into: []) { matches, pattern in
+            try matches.formUnion(filter(processes, by: makeMatcher(pattern)))
+        }
     }
 
     private func satisfiesConditions(_ process: RunningProcess, of command: RunningProcess?) -> Bool {
@@ -180,8 +208,10 @@ private struct NamePrefix: NameMatcher {
 private final class RegularExpression: NameMatcher {
     enum Failure: Error {
         case invalid
-        /// Compiling it would take too much memory.
+        /// Compiling it would take too much memory or time.
         case tooLarge
+        /// Comparing takes too long.
+        case tooSlow
     }
 
     private var expression = regex_t()
@@ -189,9 +219,6 @@ private final class RegularExpression: NameMatcher {
 
     init(_ pattern: String, ignoresCase: Bool, isExact: Bool) throws {
         self.isExact = isExact
-        guard ExpressionSize.estimate(pattern) <= ExpressionSize.limit else {
-            throw Failure.tooLarge
-        }
         guard regcomp(&expression, pattern, REG_EXTENDED | (ignoresCase ? REG_ICASE : 0)) == 0 else {
             throw Failure.invalid
         }

@@ -1,11 +1,14 @@
 /// Estimates how large a regular expression gets when it is compiled.
 ///
 /// The C library writes repetitions out: `((a{255}){255}){255}` becomes 16
-/// million characters and takes gigabytes. Anybody can pass such a pattern to
-/// `pkill`, and the guard runs as root, so it has to look before it compiles.
+/// million characters and takes gigabytes. When parts can be left out, as in
+/// `(a?){500}`, time and memory even grow with the square of the size. Anybody
+/// can pass such a pattern to `pkill`, and the guard runs as root, so it has to
+/// look before it compiles.
 enum ExpressionSize {
-    /// The largest size worth compiling. It takes some ten megabytes.
-    static let limit = 50000
+    /// The largest size worth compiling, for all patterns of a command
+    /// together. At worst it takes a quarter of a second and 15 megabytes.
+    static let limit = 1000
 
     /// The number of characters after all repetitions are written out.
     static func estimate(_ pattern: String) -> Int {

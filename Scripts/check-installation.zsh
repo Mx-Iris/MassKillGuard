@@ -26,6 +26,7 @@ result=0
 expect() { # <description> <command in the virtual machine>
     if ssh $connection $host "PATH=/usr/local/bin:\$PATH; $2" > /dev/null 2>&1; then print "PASS  $1"; else print "FAIL  $1"; result=1; fi
 }
+[[ $(ssh $connection $host 'sysctl -n kern.hv_vmm_present') == 1 ]] || { print -u2 "$host is not a virtual machine"; exit 1; }
 ssh $connection $host 'rm -rf mass-kill-guard-installation && mkdir mass-kill-guard-installation' || exit 1
 scp -q $connection $program $packageDirectory/{install.sh,local.mass-kill-guard.plist} ${host}:mass-kill-guard-installation/
 install='cd mass-kill-guard-installation && ./install.sh --program ./mass-kill-guard'

@@ -1,9 +1,12 @@
 import EndpointSecurityEvents
 import Foundation
+import FoundationToolbox
+import os
 import MassKillGuardCore
 import System
 
 /// Decides whether `pkill` and `killall` may start.
+@Loggable(subsystem: "local.mass-kill-guard")
 struct LaunchGuard: Sendable {
     let context: GuardContext
 
@@ -24,7 +27,8 @@ struct LaunchGuard: Sendable {
         // are still looked at one by one.
         guard let snapshot = try? ProcessSnapshot.current(),
               let plan = KillPlan(command, runBy: process, in: snapshot, policy: configuration.policy) else {
-            context.note("cannot tell whom this would end: \(arguments)")
+            // Whoever runs the command chooses how long it is.
+            #log(.error, "cannot tell whom this would end: \(arguments.joined(separator: " ").prefix(500), privacy: .public)")
             return .allow
         }
         guard case .deny(let reason) = plan.verdict else {

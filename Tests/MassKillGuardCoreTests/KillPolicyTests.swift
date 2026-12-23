@@ -97,6 +97,23 @@ struct KillPlanTests {
         #expect(try plan(tools(parent: 10)).verdict == .allow)
     }
 
+    @Test("a lineage ends with the session, but goes on behind sudo")
+    func lineage() {
+        let snapshot = ProcessSnapshot([
+            .fixture(1, "/sbin/launchd", parent: 0, session: 1),
+            .fixture(10, "herdr", "server", session: 10),
+            .fixture(11, "-zsh", path: "/bin/zsh", parent: 10, session: 11),
+            .fixture(12, "sudo", path: "/usr/bin/sudo", parent: 11, session: 11),
+            // In a terminal sudo watches the command from a session of its own.
+            .fixture(13, "sudo", path: "/usr/bin/sudo", parent: 12, session: 13),
+            .fixture(14, "/bin/kill", parent: 13, session: 13),
+        ])
+        #expect(snapshot.lineage(of: 14) == [14, 13, 12, 11])
+        #expect(snapshot.lineage(of: 11) == [11])
+        #expect(snapshot.lineage(of: 10) == [10])
+        #expect(snapshot.lineage(of: 99) == [99])
+    }
+
     @Test("a program that was replaced while it runs still counts")
     func replacedPrograms() throws {
         var server = RunningProcess.fixture(50, "/opt/homebrew/bin/herdr", "server", "tool")
@@ -121,6 +138,20 @@ struct KillPlanTests {
         let command = try #require(KillCommand(tool: .pkill, arguments: ["-f", "tool"]))
         let plan = try #require(KillPlan(command, runBy: 12, in: snapshot, policy: KillPolicy()))
         #expect(plan.verdict == .deny(.manyPrograms(8)))
+    }
+
+    @Test("the oldest process alone is spared when it is the server of herdr")
+    func oldestServer() throws {
+        let snapshot = ProcessSnapshot([
+            .fixture(1, "/sbin/launchd", parent: 0, user: 0), .fixture(12, "pkill", startTime: 9),
+            .fixture(50, "/opt/homebrew/bin/herdr", "server", startTime: 1), .fixture(51, "/opt/homebrew/bin/herdr", startTime: 2),
+        ])
+        func verdict(_ arguments: String...) throws -> Verdict {
+            let command = try #require(KillCommand(tool: .pkill, arguments: arguments))
+            return try #require(KillPlan(command, runBy: 12, in: snapshot, policy: KillPolicy())).verdict
+        }
+        #expect(try verdict("-o", "herdr") != .allow)
+        #expect(try verdict("-n", "herdr") == .allow)
     }
 
     @Test("launchd does not count, because nobody can end it")
