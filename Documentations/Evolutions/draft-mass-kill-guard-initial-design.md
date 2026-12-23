@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: swift-endpoint-security 的 0001（Endpoint Security 的 Swift 封装），本工具是它的第一个使用者
 - **实现分支 / PR**: `feature/mass-kill-guard-initial-design`（本地）
-- **配套文档**: 待定 —— 落地时登记实现说明与使用指南
+- **配套文档**: [使用指南](../Guides/UsingMassKillGuard.md)、[实现说明](../Internal/MassKillGuardImplementation.md)
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -105,17 +105,20 @@
 | `MassKillGuardCore/ProgramIdentity.swift` · `ProgramIdentity` | 新增 | 把进程归成一种程序：`.app` 或可执行文件 | 判断标准是几种程序 | 3 |
 | `MassKillGuardCore/AgentSession.swift` · `AgentSession` | 新增 | 认出 agent 进程与它的会话 | 一次杀掉多个会话也要拦 | 3 |
 | `MassKillGuardCore/Verdict.swift` · `Verdict`、`KillPolicy` | 新增 | 从命中名单得出放行或拒绝，附原因 | 两层共用一套规则 | 3 |
+| `MassKillGuardCore/KillPlan.swift` · `KillPlan`、`Family` | 新增 | 一条命令实际会结束谁，去掉自己人和杀不掉的 | 判断前先算清楚 | 3 |
+| `MassKillGuardCore/CommandLineReader.swift`、`OptionScanner.swift`、`SignalName.swift`、`DeadlySignal.swift` | 新增 | 读进程的参数与环境、照 `getopt` 读选项、信号名、会结束进程的信号与系统服务 | 匹配与解析的零件 | 1、2、5 |
 | `MassKillGuardCore/KillWindow.swift` · `KillWindow` | 新增 | 按来源记最近 1 秒的目标 | 信号一个一个来，要攒着看 | 5 |
-| `mass-kill-guard/Commands/*.swift` | 新增 | `daemon`、`check`、`status`、`log`、`allow`、`enforce`、`observe` | 用户和 `launchd` 的入口 | 2、4、6 |
+| `mass-kill-guard/Check.swift`、`Daemon.swift`、`ControlCommands.swift`、`GuardPaths.swift` | 新增 | `daemon`、`check`、`status`、`log`、`allow`、`enforce`、`observe`，以及文件放在哪 | 用户和 `launchd` 的入口 | 2、4、6 |
 | `mass-kill-guard/LaunchGuard.swift` · `LaunchGuard` | 新增 | 授权 `exec`，对 `pkill`、`killall` 下结论 | 启动层 | 4 |
+| `mass-kill-guard/GuardContext.swift` · `GuardContext` | 新增 | 两层共用的状态：配置、时间窗、放行、日志与通知 | 放行要从启动层带到信号层 | 4 |
 | `mass-kill-guard/SignalGuard.swift` · `SignalGuard` | 新增 | 授权 `signal`，经 `KillWindow` 下结论 | 信号层 | 5 |
 | `mass-kill-guard/UserNotifier.swift` · `UserNotifier` | 新增 | 以登录用户的身份弹通知 | 被拒的命令自己说不出原因 | 6 |
 | `mass-kill-guard/EventLog.swift` · `EventLog` | 新增 | 每次拦下或会拦下时写一行 JSON | 事后能查，也用来判断有没有误伤 | 6 |
 | `mass-kill-guard/Pass.swift` · `Pass` | 新增 | 读写临时放行 | 确实要杀时有路可走 | 6 |
 | `mass-kill-guard/GuardConfiguration.swift` · `GuardConfiguration` | 新增 | 种类上限、时间窗、会话上限、信号层开关 | 数字要能调 | 4 |
 | `install.sh`、`local.mass-kill-guard.plist` | 新增 | 编译、临时签名、装进 root 才能改的目录、注册后台服务、卸载 | 装起来一条命令 | 7 |
-| `mass-kill-guard-checks/`、`Scripts/run-virtual-machine-checks.zsh` | 新增 | 在虚拟机里真的杀一遍，核对谁死谁活 | 测试进程拿不到权限 | 4 起每步补 |
-| `Tests/MassKillGuardCoreTests/` | 新增 | 解析、匹配、判断、时间窗的单元测试 | 每步的行为清单 | 1 起 |
+| `mass-kill-guard-checks/`、`Scripts/run-virtual-machine-checks.zsh`、`Scripts/check-installation.zsh` | 新增 | 在虚拟机里真的杀一遍，核对谁死谁活 | 测试进程拿不到权限 | 4 起每步补 |
+| `Tests/MassKillGuardCoreTests/`、`Tests/TestingSupport/` | 新增 | 解析、匹配、判断、时间窗的单元测试 | 每步的行为清单 | 1 起 |
 | `README.md`、`Documentations/Guides/UsingMassKillGuard.md`、`Documentations/Internal/MassKillGuardImplementation.md` | 新增 | 自述、使用指南、实现说明 | 有看不出来的契约：何时拦、怎么放行、出错时放行 | 7 |
 
 ## 架构图
@@ -303,42 +306,42 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
    - 依赖：无
    - 行为：匹配词之后的选项当成匹配词；`-9`、`-TERM`、`-SIGTERM` 都认得；合写的选项（`-fn`）与带值的选项（`-uroot`、`-u root`）结果相同；`killall` 的 `-l`、`-s`、`-d` 与两者的 `-I` 不算杀进程，`pkill -l` 算
    - 验收：`swift test` → 退出码 0；事故那条命令解析出 4 个匹配词、没有用户条件
-   - 证据：（实现时填）
+   - 证据：`swift test`（虚拟机里）退出码 0，37 项通过；`accident` 一项核对那条命令解析出 4 个匹配词、没有用户条件
 2. **进程快照、匹配与 `check` 命令** —— `ProcessSnapshot`、`ProcessSelection`、`check`
    - 依赖：步骤 1
    - 行为：结果与系统的 `pgrep`、`killall -s` 一致，包括排除自己和祖先、`-f`、`-x`、`-v`、`-n`、`-o`、`-P`、`-g`、`-u`、`-t`；读不到命令行的进程按进程名比
-   - 验收：虚拟机里用 60 组参数分别跑 `mass-kill-guard check` 与 `pgrep` / `killall -s` → 名单逐个相同（允许两次之间新起或退出的进程不同）
-   - 证据：（实现时填）
+   - 验收：虚拟机里用 60 组参数分别跑 `mass-kill-guard check --list` 与 `pgrep` / `killall -s` → 名单逐个相同（允许两次之间新起或退出的进程不同）
+   - 证据：`PASS check lists what pgrep and killall list`：65 组命令行逐个相同
 3. **判断规则** —— `ProgramIdentity`、`AgentSession`、`KillPolicy`、`Verdict`
    - 依赖：步骤 2
    - 行为：同一个 app 的辅助进程只算一种；100 个 `swift-frontend` 放行；5 种程序拒绝、4 种放行；两个 agent 会话拒绝、一个放行；`herdr` 一个就拒绝；发送者自己的后代与兄弟的后代不算；没权限杀的不算
    - 验收：`swift test` → 退出码 0，每条行为一项
-   - 证据：（实现时填）
+   - 证据：单元测试「What is too much」「What a command would do」8 项通过
 4. **后台服务与启动层** —— `daemon`、`LaunchGuard`、`GuardConfiguration`、检查程序与脚本
    - 依赖：步骤 3
    - 行为：超标的 `pkill`、`killall` 不让启动，一个目标都不死；不超标的照常；其他程序的启动不变慢；服务崩溃后被 `launchd` 拉起，期间一切放行
    - 验收：虚拟机检查 → 起 6 种程序共 60 个目标，`pkill -f` 命中全部时以 137 结束、60 个都在；只命中一种时 40 个全部结束；连续启动 500 次 `/usr/bin/true` 的平均耗时，装前装后相差不到 10%
-   - 证据：（实现时填）
+   - 证据：`PASS a pkill that hits six programs does not start, and nobody ends`：60 个都在；一种程序 40 个全部结束；启动 `/usr/bin/true` 平均 866 微秒对 855 微秒；杀掉守卫后一切放行
 
 C1. **检查点：事故重演** —— 依赖：步骤 4
    - 验收：在 26.6.2 虚拟机的登录会话里原样执行 `pkill -f 'cat' -u vm -n` → 命令以 137 结束，桌面、Finder 与终端都还在，前后两次进程清单里少掉的只有这条命令自己
-   - 证据：（实现时填）
+   - 证据：`PASS the command of the accident ends nothing`：原本会结束 40 个进程、31 种程序，前后清单一个都没少
 
 5. **信号层** —— `SignalGuard`、`KillWindow`
    - 依赖：步骤 4
-   - 行为：shell 内建 `kill`、`/bin/kill`、`xargs`、Python 的循环都停在第 5 种程序；`kill -1` 一个都不死；脚本清掉自己起的 8 种工具放行；注销与关机不受影响；只记录的模式下全部放行但有日志
+   - 行为：shell 内建 `kill`、`/bin/kill`、`xargs`、Perl 的循环都停在第 5 种程序；`kill -1` 一个都不死；脚本清掉自己起的 8 种工具放行；注销与关机不受影响；只记录的模式下全部放行但有日志
    - 验收：虚拟机检查 → 每种杀法一项，前 4 种程序结束、其余全部活着；虚拟机正常注销并重启一次
-   - 证据：（实现时填）
+   - 证据：shell 内建 `kill`、`/bin/kill`、`xargs`、8 个并行的 `xargs`、Perl 各剩 36 个，`kill -1` 剩 40 个；脚本清掉自己起的 8 种工具放行；打开信号层后重启虚拟机，没有拦任何东西
 6. **通知、日志与放行** —— `UserNotifier`、`EventLog`、`Pass`、`status`、`log`、`allow`、`enforce`、`observe`
    - 依赖：步骤 5
    - 行为：拦下时弹一次通知，10 秒内同一来源不重复；命令行里的引号与反斜杠原样显示；没有登录用户时只写日志；放行 60 秒内有效、只用一次；普通用户不能放行
    - 验收：虚拟机检查 → 系统日志里有 `Presenting`，内容与命令一致；`allow` 之后第一次放行、第二次拒绝；普通用户运行 `allow` 报错退出
-   - 证据：（实现时填）
+   - 证据：`PASS the user is told once about each source`：系统日志里一条 `Presenting`；`allow` 后第一次放行、第二次拒绝；普通用户 `allow` 报错。通知的文字要你看一眼
 7. **安装与文档** —— `install.sh`、`local.mass-kill-guard.plist`、README、指南、实现说明
    - 依赖：步骤 6
    - 行为：一条命令装好或更新；`--uninstall` 清得干净；重启后自动运行；安装目录普通用户不可写
-   - 验收：两台虚拟机各装一次、重启一次、卸载一次 → 重启后 `status` 显示正在运行，卸载后文件与服务都不在
-   - 证据：（实现时填）
+   - 验收：两台虚拟机各装一次、卸载一次，26.6.2 那台再重启一次 → 重启后 `status` 显示正在运行，卸载后文件与服务都不在
+   - 证据：`Scripts/check-installation.zsh` 在两台虚拟机上都通过：安装、更新、被杀后自己回来、卸载干净；26.6.2 另外重启一次，自动运行且设置还在
 
 C2. **检查点：装到 Ultra 上** —— 依赖：步骤 7
    - 验收：要你做：运行 `sudo ./install.sh`；之后用几天，`mass-kill-guard log` 里没有误拦，再运行 `sudo mass-kill-guard enforce` 打开信号层

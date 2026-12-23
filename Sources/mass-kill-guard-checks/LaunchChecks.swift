@@ -99,6 +99,8 @@ let launchChecks: [Check] = [
     },
     Check(name: "the user is told once about each source") { program in
         try expect(shell("stat -f %Su /dev/console").output != "root\n", "nobody is logged in")
+        // The notification of an earlier check may still be on its way.
+        sleep(3)
         let start = try shell("date '+%Y-%m-%d %H:%M:%S'").output.trimmingCharacters(in: .newlines)
         let guardian = try Guard(program: program)
         let targets = try Targets(programCount: 6, count: 12)
