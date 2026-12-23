@@ -65,11 +65,11 @@
 
 **哪些不算进去。**
 
-- 自己人：发送者的后代，以及发送者父进程的后代。编译脚本超时后清掉自己起的一串工具、模拟器关机、herdr 关掉一个窗格，都属于这种。
-- 反正杀不掉的：发送者没有权限结束的进程。
+- 自己人：发送者的后代，以及发送者父进程的后代。编译脚本超时后清掉自己起的一串工具、模拟器关机、herdr 关掉一个窗格，都属于这种。父进程要和发送者在同一个会话（session）里才算：终端里的 shell 自成一个会话，它的父进程是终端或 `herdr server`，底下挂着所有别的窗格，那些不是自己人。
+- 反正杀不掉的：发送者没有权限结束的进程，以及谁都杀不掉的 `launchd`。
 - 系统自己的服务发的信号：`/System`、`/usr/libexec`、`/usr/sbin`、`/sbin` 下的系统程序。注销、关机、重启不受影响。
 
-**来源怎么算。** 发送信号的进程和它的父进程各记一份，任一份超标就拦。父进程是 `launchd` 或系统服务时不记父进程那份。
+**来源怎么算。** 发送信号的进程和它的父进程各记一份，任一份超标就拦。父进程是 `launchd`、系统服务，或者在另一个会话里时，不记父进程那份。
 
 **拦下之后。**
 
@@ -77,11 +77,11 @@
 - 弹系统通知：哪条命令、会杀掉几种程序几个进程、来自哪个 herdr 窗格或哪个目录，以及怎么放行。同一来源 10 秒内只弹一次。
 - 写一行日志，含完整命令行、命中名单与来源的进程链。
 
-**确实要杀。** 运行 `sudo mass-kill-guard allow`，60 秒内下一次大批量杀进程放行，用过即失效。要管理员密码，所以 agent 不能自己放行。
+**确实要杀。** 运行 `sudo mass-kill-guard allow`，60 秒内下一次大批量杀进程放行，用过即失效；放行的命令发出的信号，信号层也一路放过。要管理员密码，所以 agent 不能自己放行。
 
 **先看后拦。** 启动层装上就生效，它算得准。信号层先只记录、不拒绝，用几天日志确认没有误伤，再运行 `sudo mass-kill-guard enforce` 打开。
 
-**出毛病时放行。** 算不出来、超时、程序崩溃，一律放行；后台服务由 `launchd` 自动拉起。宁可漏拦一次，不能让整台机器的命令都跑不了。
+**出毛病时放行。** 算不出来、超时、程序崩溃，一律放行，算不出来的写进服务日志；后台服务由 `launchd` 自动拉起。宁可漏拦一次，不能让整台机器的命令都跑不了。
 
 ### 非目标
 
@@ -102,9 +102,8 @@
 | `MassKillGuardCore/KillCommand.swift` · `KillCommand` | 新增 | 解析 `pkill`、`killall` 的参数 | 启动层要知道它想杀谁 | 1 |
 | `MassKillGuardCore/ProcessSnapshot.swift` · `ProcessSnapshot`、`RunningProcess` | 新增 | 一次读出全部进程：身份、父进程、用户、命令行、启动时间 | 匹配与归属都要用 | 2 |
 | `MassKillGuardCore/ProcessSelection.swift` · `ProcessSelection` | 新增 | 照 `pkill`、`killall` 的规则选出进程 | 不能再运行 `pgrep` | 2 |
-| `MassKillGuardCore/ProgramIdentity.swift` · `ProgramIdentity` | 新增 | 把进程归成一种程序：`.app` 或可执行文件 | 判断标准是几种程序 | 3 |
-| `MassKillGuardCore/AgentSession.swift` · `AgentSession` | 新增 | 认出 agent 进程与它的会话 | 一次杀掉多个会话也要拦 | 3 |
-| `MassKillGuardCore/Verdict.swift` · `Verdict`、`KillPolicy` | 新增 | 从命中名单得出放行或拒绝，附原因 | 两层共用一套规则 | 3 |
+| `MassKillGuardCore/KillPolicy.swift` · `KillPolicy`、`Verdict`、`KillTarget`、`ProgramIdentity`、`AgentSession` | 新增 | 把进程归成一种程序或一个 agent 会话，从命中名单得出放行或拒绝，附原因 | 判断标准是几种程序；两层共用一套规则 | 3 |
+| `MassKillGuardCore/ExpressionSize.swift` · `ExpressionSize` | 新增 | 估算正则展开后有多大，太大就不编译 | 任何人都能给 `pkill` 传正则，嵌套重复能吃掉几十 GB 内存 | 2 |
 | `MassKillGuardCore/KillPlan.swift` · `KillPlan`、`Family` | 新增 | 一条命令实际会结束谁，去掉自己人和杀不掉的 | 判断前先算清楚 | 3 |
 | `MassKillGuardCore/CommandLineReader.swift`、`OptionScanner.swift`、`SignalName.swift`、`DeadlySignal.swift` | 新增 | 读进程的参数与环境、照 `getopt` 读选项、信号名、会结束进程的信号与系统服务 | 匹配与解析的零件 | 1、2、5 |
 | `MassKillGuardCore/KillWindow.swift` · `KillWindow` | 新增 | 按来源记最近 1 秒的目标 | 信号一个一个来，要攒着看 | 5 |
@@ -118,8 +117,8 @@
 | `mass-kill-guard/GuardConfiguration.swift` · `GuardConfiguration` | 新增 | 种类上限、时间窗、会话上限、信号层开关 | 数字要能调 | 4 |
 | `install.sh`、`local.mass-kill-guard.plist` | 新增 | 编译、临时签名、装进 root 才能改的目录、注册后台服务、卸载 | 装起来一条命令 | 7 |
 | `mass-kill-guard-checks/`、`Scripts/run-virtual-machine-checks.zsh`、`Scripts/check-installation.zsh` | 新增 | 在虚拟机里真的杀一遍，核对谁死谁活 | 测试进程拿不到权限 | 4 起每步补 |
-| `Tests/MassKillGuardCoreTests/`、`Tests/TestingSupport/` | 新增 | 解析、匹配、判断、时间窗的单元测试 | 每步的行为清单 | 1 起 |
-| `README.md`、`Documentations/Guides/UsingMassKillGuard.md`、`Documentations/Internal/MassKillGuardImplementation.md` | 新增 | 自述、使用指南、实现说明 | 有看不出来的契约：何时拦、怎么放行、出错时放行 | 7 |
+| `Tests/MassKillGuardCoreTests/`、`Tests/MassKillGuardTests/`、`Tests/TestingSupport/` | 新增 | 解析、匹配、判断、时间窗，以及配置、日志、放行文件的单元测试 | 每步的行为清单 | 1 起 |
+| `README.md`、`Documentations/Guides/UsingMassKillGuard.md`、`Documentations/Internal/MassKillGuardImplementation.md`、`Documentations/Internal/SettledReviewFindings.md` | 新增 | 自述、使用指南、实现说明、已裁决的审查发现 | 有看不出来的契约：何时拦、怎么放行、出错时放行 | 7 |
 
 ## 架构图
 
@@ -136,7 +135,7 @@ MassKillGuard
 + MassKillGuardCore               pure logic, no root needed
 +   KillCommand -> ProcessSelection -> Verdict
 +   KillWindow  -------------------> Verdict
-+   ProcessSnapshot, ProgramIdentity, AgentSession
++   KillPlan, KillPolicy, ProcessSnapshot, ExpressionSize
       |                                 |
       v                                 v
   swift-proc                      swift-endpoint-security (used by the executable)
@@ -172,30 +171,44 @@ pkill / killall starts                        any process sends a deadly signal
 public struct KillCommand: Equatable, Sendable {
     public enum Tool: String, Sendable { case pkill, killall }
 
-    /// Returns `nil` when the tool would end nobody: it only lists, asks first, or rejects its arguments.
+    /// Returns `nil` when the tool would not end several processes at once: it rejects its arguments,
+    /// only lists, asks before each process, or can only pick one.
     public init?(tool: Tool, arguments: [String])
 
     public var signalNumber: Int32
     public var selection: ProcessSelection
+    /// Operands that look like options. The tool searches for them.
+    public var misplacedOptions: [String]
 }
 
 public struct ProcessSelection: Equatable, Sendable {
-    /// The processes the tool would signal, computed like the tool does it.
-    public func processes(in snapshot: ProcessSnapshot, startedAs command: RunningProcess) -> [RunningProcess]
+    /// The processes the tool would signal, computed like the tool does it. `nil` when a pattern is
+    /// invalid or too large to try.
+    public func processes(in snapshot: ProcessSnapshot, pickedBy command: ProcessIdentifier) -> [RunningProcess]?
+}
+
+/// What a command would really end, apart from the family of whoever runs it.
+public struct KillPlan: Sendable {
+    public var targets: [KillTarget]
+    public var verdict: Verdict
+    public init?(_ command: KillCommand, runBy process: ProcessIdentifier, in snapshot: ProcessSnapshot, policy: KillPolicy)
 }
 
 public struct RunningProcess: Hashable, Sendable {
     public var identifier: ProcessIdentifier
     public var parentIdentifier: ProcessIdentifier
-    public var effectiveUserIdentifier: UserIdentifier
-    public var executablePath: FilePath
+    public var realUser, effectiveUser: UserIdentifier
+    public var session: pid_t
+    /// `nil` when the program was replaced or deleted while it runs.
+    public var executablePath: FilePath?
     public var arguments: [String]
-    public var startTime: Duration
+    public var herdrPane: String?
+    // process group, real group, terminal, start time, short name
 }
 
 public struct ProcessSnapshot: Sendable {
     public static func current() throws -> ProcessSnapshot
-    public func isDescendant(_ process: ProcessIdentifier, of ancestor: ProcessIdentifier) -> Bool
+    public func ancestors(of identifier: ProcessIdentifier) -> [RunningProcess]
 }
 
 /// Processes that count as one: everything in an app, or everything with one executable.
@@ -204,11 +217,11 @@ public struct ProgramIdentity: Hashable, Sendable {
 }
 
 public struct KillPolicy: Codable, Equatable, Sendable {
-    public var programLimit: Int            // default 5
-    public var agentSessionLimit: Int       // default 2
-    public var window: Duration             // default 1 second
-    public var agentProgramNames: Set<String>        // claude, codex, agy
-    public var protectedProgramNames: Set<String>    // herdr
+    public var programLimit: Int            // default 5, 0 turns the rule off
+    public var agentSessionLimit: Int       // default 2, 0 turns the rule off
+    public var windowSeconds: Double        // default 1
+    public var agentProgramNames: Set<String>    // claude, codex, agy
+    public var protectedCommands: [[String]]     // herdr server
 
     public func verdict(ending targets: some Sequence<KillTarget>) -> Verdict
 }
@@ -218,8 +231,8 @@ public enum Verdict: Equatable, Sendable {
     case deny(Reason)
 
     public enum Reason: Equatable, Sendable {
-        case tooManyPrograms([ProgramIdentity])
-        case severalAgentSessions([AgentSession])
+        case manyPrograms(Int)
+        case severalAgentSessions(Int)
         case protectedProgram(ProgramIdentity)
     }
 }
@@ -227,21 +240,26 @@ public enum Verdict: Equatable, Sendable {
 /// The targets of each source within the window. Once a source is over the limit it stays denied until it
 /// has been quiet for a window.
 public struct KillWindow: Sendable {
-    public mutating func verdict(adding target: KillTarget, from sources: [ProcessIdentifier], at time: MachAbsoluteTime) -> Verdict
+    public mutating func verdict(
+        adding target: KillTarget, from sources: [ProcessIdentifier], at time: Double, policy: KillPolicy
+    ) -> (verdict: Verdict, targets: [KillTarget])
+    /// Lets everything from a source through until it is quiet.
+    public mutating func exempt(_ source: ProcessIdentifier, at time: Double)
 }
 ```
 
 - **解析**：自己写一个与 BSD `getopt` 行为相同的循环，不用 `getopt` 本身，它有全局状态。信号选项先摘出来：`pkill` 只看第一个参数，`killall` 看全部参数。`killall` 的 `-l`、`-s`、`-d`，两者的 `-I`（逐个询问），以及参数不合法时，都不会成批杀进程，返回 `nil`。
-- **匹配**：用 `regcomp` / `regexec`，与原工具用同一套正则实现，`REG_EXTENDED`，`-i` 加 `REG_ICASE`。
+- **匹配**：用 `regcomp` / `regexec`，与原工具用同一套正则实现，`REG_EXTENDED`，`-i` 加 `REG_ICASE`。编译前先估算展开后的大小，超过 5 万个字符就不试：实测 `((((a{255}){255}){255}){255})` 20 秒吃掉 41 GB 内存，而写这条命令不需要任何权限。
 - **agent 会话**：`argv[0]` 的最后一段在名单里就是 agent 进程；会话用环境变量 `HERDR_PANE_ID` 区分，没有就用进程号。
-- **算不出来**（正则编译失败、进程表读取失败）：放行，写日志。原工具遇到同样的参数也会报错退出。
+- **算不出来**（正则不合法或太大、进程表读取失败）：放行，写服务日志。正则不合法时 `pkill` 自己会报错退出；`killall -m` 不会，它改成按字面名匹配，本工具照做。
 
 ### 后台服务
 
 - 一个 `EndpointSecurityClient`，授权 `exec` 与 `signal`，兜底都是 `.allow`。信号事件很少，不会挤满内核队列；不订阅任何高频通知。
 - `exec`：目标不是 `/usr/bin/pkill` 或 `/usr/bin/killall` 的，答 `.allow(cachesResult: true)`，同一个文件以后不再问。`pgrep` 与 `pkill` 是同一个文件，只放行、不缓存。
 - 只管会结束进程的信号：`SIGHUP`、`SIGINT`、`SIGQUIT`、`SIGABRT`、`SIGKILL`、`SIGTERM`。
-- 通知在回答之后、单独的线程里发。它要启动 `launchctl`、`sudo`、`osascript`，这些启动同样会来问本服务，在闭包里等就会互等。命令行内容经 `osascript` 的参数传入，不拼进脚本文本。
+- 日志与通知排在另一条队列上，不耽误回答；通知在单独的线程里发。它要启动 `launchctl`、`sudo`、`osascript`，这些启动同样会来问本服务，在闭包里等就会互等。命令行内容经 `osascript` 的参数传入，不拼进脚本文本。
+- 信号层的一连串信号合成一条日志、一次通知，等来源安静 1 秒再写；来源一直不停的，满 5 秒也写。
 - 放行记在 `/var/db/mass-kill-guard/pass`，只有 root 能写。服务每次要拒绝之前看一眼，有效就删掉并放行。
 - 可执行文件装在 `/Library/PrivilegedHelperTools/local.mass-kill-guard`，`/usr/local/bin/mass-kill-guard` 是指向它的链接。以 root 运行的程序不能放在用户可写的目录里，否则谁都能替换它。
 
@@ -250,12 +268,14 @@ public struct KillWindow: Sendable {
 ```text
 $ mass-kill-guard check pkill -f 'cat' -u me -n
 would be denied: ends 260 processes of 143 programs
-  /Applications/Xcode.app (12), /Applications/Safari.app (31), claude (9 sessions), ...
-  "cat", "-u", "me" and "-n" are all patterns: options after the first pattern are not read
+  31	/Applications/Safari.app
+  12	/Applications/Xcode.app
+pkill searches for -u -n too: it reads no options after the first pattern
 
 $ mass-kill-guard status
-running since 2026-12-24 09:12, launches: enforcing, signals: observing
-3 stopped, 1 would have been stopped in the last 7 days
+running since Dec 24, 2026 at 9:12:03 AM
+pkill and killall: enforcing, signals: observing
+last 7 days: 3 stopped, 1 would have been stopped, 0 allowed
 
 $ sudo mass-kill-guard allow
 the next mass kill within 60 seconds goes ahead
@@ -270,6 +290,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 ```
 
 - `check` 不用 root、不会杀进程，写命令前可以先问一遍。它在匹配词后面发现选项时单独提醒，正是事故的成因。
+- 用的是配置里的数字，也看信号：不会结束进程的信号说明是无害的。
 - 进程数、程序数是样例，不是实测。
 
 ## 影响
@@ -309,12 +330,12 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
    - 证据：`swift test`（虚拟机里）退出码 0，37 项通过；`accident` 一项核对那条命令解析出 4 个匹配词、没有用户条件
 2. **进程快照、匹配与 `check` 命令** —— `ProcessSnapshot`、`ProcessSelection`、`check`
    - 依赖：步骤 1
-   - 行为：结果与系统的 `pgrep`、`killall -s` 一致，包括排除自己和祖先、`-f`、`-x`、`-v`、`-n`、`-o`、`-P`、`-g`、`-u`、`-t`；读不到命令行的进程按进程名比
+   - 行为：结果与系统的 `pgrep`、`killall -s` 一致，包括排除自己和祖先、`-f`、`-x`、`-v`、`-v -n`、`-v -o`、`-v -F`、`-P`、`-g`、`-u`、`-t`，以及重复写的条件；单独的 `-n`、`-o` 只选一个，不算；程序被升级替换后仍在运行的进程照样算；展开后过大的正则不编译；读不到命令行的进程按进程名比
    - 验收：虚拟机里用 60 组参数分别跑 `mass-kill-guard check --list` 与 `pgrep` / `killall -s` → 名单逐个相同（允许两次之间新起或退出的进程不同）
    - 证据：`PASS check lists what pgrep and killall list`：65 组命令行逐个相同
 3. **判断规则** —— `ProgramIdentity`、`AgentSession`、`KillPolicy`、`Verdict`
    - 依赖：步骤 2
-   - 行为：同一个 app 的辅助进程只算一种；100 个 `swift-frontend` 放行；5 种程序拒绝、4 种放行；两个 agent 会话拒绝、一个放行；`herdr` 一个就拒绝；发送者自己的后代与兄弟的后代不算；没权限杀的不算
+   - 行为：同一个 app 的辅助进程只算一种；100 个 `swift-frontend` 放行；5 种程序拒绝、4 种放行；两个 agent 会话拒绝、一个放行；`herdr` 一个就拒绝；发送者自己的后代与同一会话里兄弟的后代不算，终端里别的窗格算；没权限杀的不算
    - 验收：`swift test` → 退出码 0，每条行为一项
    - 证据：单元测试「What is too much」「What a command would do」8 项通过
 4. **后台服务与启动层** —— `daemon`、`LaunchGuard`、`GuardConfiguration`、检查程序与脚本
@@ -330,7 +351,7 @@ C1. **检查点：事故重演** —— 依赖：步骤 4
 5. **信号层** —— `SignalGuard`、`KillWindow`
    - 依赖：步骤 4
    - 行为：shell 内建 `kill`、`/bin/kill`、`xargs`、Perl 的循环都停在第 5 种程序；`kill -1` 一个都不死；脚本清掉自己起的 8 种工具放行；注销与关机不受影响；只记录的模式下全部放行但有日志
-   - 验收：虚拟机检查 → 每种杀法一项，前 4 种程序结束、其余全部活着；虚拟机正常注销并重启一次
+   - 验收：虚拟机检查 → 每种杀法一项，前 4 种程序结束、其余全部活着；虚拟机注销一次、重启一次，日志里没有拦下任何东西
    - 证据：shell 内建 `kill`、`/bin/kill`、`xargs`、8 个并行的 `xargs`、Perl 各剩 36 个，`kill -1` 剩 40 个；脚本清掉自己起的 8 种工具放行；打开信号层后重启虚拟机，没有拦任何东西
 6. **通知、日志与放行** —— `UserNotifier`、`EventLog`、`Pass`、`status`、`log`、`allow`、`enforce`、`observe`
    - 依赖：步骤 5
@@ -344,7 +365,7 @@ C1. **检查点：事故重演** —— 依赖：步骤 4
    - 证据：`Scripts/check-installation.zsh` 在两台虚拟机上都通过：安装、更新、被杀后自己回来、卸载干净；26.6.2 另外重启一次，自动运行且设置还在
 
 C2. **检查点：装到 Ultra 上** —— 依赖：步骤 7
-   - 验收：要你做：运行 `sudo ./install.sh`；之后用几天，`mass-kill-guard log` 里没有误拦，再运行 `sudo mass-kill-guard enforce` 打开信号层
+   - 验收：要你做：运行 `./install.sh`（以自己的身份运行，它会在需要时要密码）；之后用几天，`mass-kill-guard log` 里没有误拦，再运行 `sudo mass-kill-guard enforce` 打开信号层
    - 证据：（实现时填）
 
 ## 实测结果
@@ -370,3 +391,6 @@ C2. **检查点：装到 Ultra 上** —— 依赖：步骤 7
 | 2026-12-23 | 否掉「包一层假的 `pkill`」 | 写绝对路径就绕过去了，别的语言发的信号也看不到 |
 | 2026-12-23 | 临时签名，不用 Developer ID | 实测没有描述文件的 Developer ID 签名会被系统拒绝；两台 Mac 都关了 SIP |
 | 2026-12-23 | 用户批准，开始实现 | 在当前会话里逐步做，只提交到本地仓库；步骤前后相依，不并行 |
+| 2026-12-23 | 父进程要在同一个会话里才算自己人 | 终端里直接敲的循环 `kill`，父进程是 `herdr server`，否则所有窗格都会被当成自己人 |
+| 2026-12-23 | 太大的正则不编译 | 普通用户的一条命令就能让 root 服务吃掉几十 GB 内存 |
+| 2026-12-23 | 规则的数字写 0 表示关掉 | 按字面比较会变成拒绝一切 |

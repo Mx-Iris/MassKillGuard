@@ -18,7 +18,7 @@
 | 2 个以上 agent 会话 | `claude`、`codex`、`agy`；同一个 herdr 窗格里的算一个会话 |
 | `herdr server` | 一个就拦，它一死所有窗格都没了 |
 
-不算进去的：自己和父进程启动的后代；没有权限结束的；系统服务发的信号（所以注销、关机、重启不受影响，实测重启一次没有拦任何东西）。
+不算进去的：自己和父进程启动的后代，但终端里别的窗格算；没有权限结束的；系统服务发的信号。打开信号层后实测注销和重启各一次，没有拦任何东西。
 
 ## 确实要杀一大片
 
@@ -42,7 +42,7 @@ pkill -f '……'
 
 ## 改数字
 
-配置在 `/Library/Application Support/MassKillGuard/Configuration.json`，改完立即生效，写错了就用默认值。缺的项也用默认值：
+配置在 `/Library/Application Support/MassKillGuard/Configuration.json`，改完立即生效，写错了就用默认值，直到改对为止。`programLimit`、`agentSessionLimit` 写 0 表示关掉那条规则。缺的项也用默认值：
 
 ```json
 {
@@ -61,4 +61,4 @@ pkill -f '……'
 
 - 只杀错一个进程。
 - 故意绕过的：每隔一秒多杀一个，或者分散到许多不相干的来源。
-- 服务没在运行、卡住或算不出来的时候，一律放行。`mass-kill-guard status` 看它在不在。
+- 服务没在运行、卡住或算不出来的时候，一律放行。算不出来的记在 `/Library/Logs/MassKillGuard/daemon.log`。`mass-kill-guard status` 看它在不在。
