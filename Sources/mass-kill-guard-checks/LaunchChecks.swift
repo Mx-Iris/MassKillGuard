@@ -97,6 +97,24 @@ let launchChecks: [Check] = [
         defer { try? targets.end() }
         try expect(run("/usr/bin/pkill", "-f", targets.pattern).wasKilled, "the permission was still good")
     },
+    Check(name: "the user is told once about each source") { program in
+        try expect(shell("stat -f %Su /dev/console").output != "root\n", "nobody is logged in")
+        let start = try shell("date '+%Y-%m-%d %H:%M:%S'").output.trimmingCharacters(in: .newlines)
+        let guardian = try Guard(program: program)
+        let targets = try Targets(programCount: 6, count: 12)
+        defer { try? targets.end() }
+        // The quotes and the backslash must not end up in a script.
+        for pattern in [targets.pattern, "\(targets.pattern)|\"x\\" + "\\\" & quit"] {
+            try expect(run("/usr/bin/pkill", "-f", pattern).wasKilled, "pkill \(pattern) was not stopped")
+        }
+        sleep(4)
+        let entries = try run(
+            "/usr/bin/log", "show", "--start", start, "--style", "compact",
+            "--predicate", "process == \"usernoted\" AND eventMessage BEGINSWITH \"Presenting\" AND eventMessage CONTAINS \"ScriptEditor2\""
+        ).output.split(separator: "\n").filter { $0.contains("Presenting") }
+        try expectEqual(entries.count, 1, "notifications")
+        withExtendedLifetime(guardian) {}
+    },
     Check(name: "starting programs takes as long as before") { program in
         func launchTime() -> Double {
             // The fastest of several rounds is the least disturbed one.
