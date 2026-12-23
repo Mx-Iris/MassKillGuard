@@ -65,7 +65,7 @@ struct Status: ParsableCommand {
             throw ExitCode(1)
         }
         let mode = ConfigurationStore(url: common.paths.configuration).current.signalMode
-        print("running since \(state.startDate.formatted(.iso8601.dateSeparator(.dash).dateTimeSeparator(.space).year().month().day().time(includingFractionalSeconds: false)))")
+        print("running since \(state.startDate.formatted(date: .abbreviated, time: .standard))")
         print("pkill and killall: enforcing, signals: \(mode == .enforce ? "enforcing" : "observing")")
         let events = EventLog(url: common.paths.log).events().filter { $0.date > Date(timeIntervalSinceNow: -7 * 86400) }
         func count(_ outcome: LoggedEvent.Outcome) -> Int {

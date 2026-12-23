@@ -14,8 +14,18 @@ public struct KillWindow: Sendable {
         var hits: [ProcessIdentifier: (target: KillTarget, time: Double)] = [:]
         var lastTime: Double
         var isOverLimit = false
+        /// Whether everything is let through, and whether that has begun.
         var isExempt = false
+        var hasBegun = false
+
+        func isForgotten(at time: Double, windowSeconds: Double) -> Bool {
+            // An exempt command may need a moment before its first signal.
+            time - lastTime > (isExempt && !hasBegun ? max(windowSeconds, KillWindow.startTime) : windowSeconds)
+        }
     }
+
+    /// Seconds an exempt source has until its first signal.
+    private static let startTime = 60.0
 
     private var activities: [Source: Activity] = [:]
 
@@ -38,10 +48,11 @@ public struct KillWindow: Sendable {
     public mutating func verdict(
         adding target: KillTarget, from sources: [Source], at time: Double, policy: KillPolicy
     ) -> (verdict: Verdict, targets: [KillTarget]) {
-        activities = activities.filter { time - $0.value.lastTime <= policy.windowSeconds }
+        activities = activities.filter { !$0.value.isForgotten(at: time, windowSeconds: policy.windowSeconds) }
         if sources.contains(where: { activities[$0]?.isExempt == true }) {
             for source in sources {
                 activities[source]?.lastTime = time
+                activities[source]?.hasBegun = true
             }
             return (.allow, [target])
         }

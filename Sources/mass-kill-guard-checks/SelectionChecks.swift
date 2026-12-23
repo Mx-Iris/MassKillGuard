@@ -10,6 +10,9 @@ let selectionChecks: [Check] = [
         let user = try shell("stat -f %Su /dev/console").output.trimmingCharacters(in: .whitespacesAndNewlines)
         let targets = try Targets(programCount: 3, count: 6)
         defer { try? targets.end() }
+        let pidFile = workspace.appending(path: "one.pid").path
+        // A process nobody lists either way: this one leads to both commands.
+        try Data("\(getppid())\n".utf8).write(to: URL(filePath: pidFile))
         let common = [
             ["a"], ["-f", "a"], ["-x", "launchd"], ["-x", "launch"], ["-i", "FINDER"], ["-f", "System"], ["-f", "^/System/"],
             ["-f", "cat"], ["-f", "cat", "-u", user, "-n"], ["-u", user], ["-U", user], ["-u", "root"], ["-u", "0,\(user)"],
@@ -18,12 +21,15 @@ let selectionChecks: [Check] = [
             ["-v", "a"], ["-v", "-f", "a"], ["-v", "-u", "root"], ["-v", "-x", "launchd"], ["-v", "-P", "1"], ["-a", "-f", "a"],
             ["-fi", "SYSTEM"], ["-fx", "/sbin/launchd"], ["-xf", "launchd"], ["-ix", "FINDER"], ["d$"], ["^s"], ["^s", "d$"],
             ["[0-9]"], ["a|b"], ["(log|note)d"], ["-f", " -"], ["-f", "."], ["."], ["-u\(user)"], ["-f", "--", "-"],
+            // Conditions that are given twice, and everybody but one.
+            ["-u", "root", "-u", user], ["-P", "1", "-P", "2"], ["-u", user, "-u", "nobody", "-f", "a"],
+            ["-v", "-n", "-f", targets.pattern], ["-v", "-o", "-f", targets.pattern], ["-v", "-F", pidFile], ["-v", "-L", "-F", pidFile],
             ["-l", "a"], ["-f", targets.pattern], ["-f", targets.pattern + "/target-1"], ["target-"], ["-x", "target-2"],
         ]
         let killall = [
             ["-m", "."], ["-m", "d$"], ["-m", "^target"], ["target-0"], ["target-0", "target-1"], ["-u", user, "-m", "."],
             ["-u", user], ["-u", "root", "-m", "s"], ["-e", "-u", "root", "-m", "."], ["-c", "launchd", "launchd"], ["launchd"],
-            ["-9", "Finder"], ["Finder", "-9"],
+            ["-9", "Finder"], ["Finder", "-9"], ["-m", "*", "Finder", "Dock"], ["-e", "-m", "."], ["-u", "0\(try shell("id -u \(user)").output.trimmingCharacters(in: .newlines))", "-m", "."],
         ]
         var differences: [String] = []
         for (tool, sets) in [("pkill", common), ("killall", killall)] {

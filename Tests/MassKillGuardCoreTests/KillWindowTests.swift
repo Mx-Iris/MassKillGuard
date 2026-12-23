@@ -87,6 +87,16 @@ struct KillWindowTests {
         #expect(later.last != .allow)
     }
 
+    @Test("an exempt source has time to start")
+    func slowStart() {
+        var window = KillWindow()
+        window.exempt(50, at: 0)
+        // Something else happens before the first signal.
+        _ = window.verdict(adding: target(0), from: [60], at: 5, policy: policy)
+        let verdicts = (0 ..< 10).map { window.verdict(adding: target($0), from: [50], at: 10, policy: policy).verdict }
+        #expect(verdicts.allSatisfy { $0 == .allow })
+    }
+
     @Test("quiet sources are forgotten")
     func memory() {
         var window = KillWindow()

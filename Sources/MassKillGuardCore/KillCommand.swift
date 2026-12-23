@@ -68,29 +68,31 @@ extension KillCommand {
         var scanner = OptionScanner(arguments, specification: "DF:G:ILP:U:ad:fg:ilnoqt:u:vx")
         var selection = ProcessSelection(name: .programName)
         var isNarrowed = false
+        var checksLock = false
         while let (option, value) = try scanner.next() {
             switch option {
             case "D":
                 break
             case "F":
-                // Reads one process identifier from a file.
-                throw Harmless.picksOne
+                selection.picksUnknownProcess = true
             case "I":
                 throw Harmless.asksFirst
-            case "L", "d", "q":
+            case "L":
+                checksLock = true
+            case "d", "q":
                 throw Harmless.invalidArguments
             case "G":
-                selection.realGroups = try identifiers(in: value) { getgrnam($0)?.pointee.gr_gid }
+                try selection.realGroups.formUnion(identifiers(in: value) { getgrnam($0)?.pointee.gr_gid })
             case "U":
-                selection.realUsers = try identifiers(in: value) { getpwnam($0)?.pointee.pw_uid }
+                try selection.realUsers.formUnion(identifiers(in: value) { getpwnam($0)?.pointee.pw_uid })
             case "u":
-                selection.effectiveUsers = try identifiers(in: value) { getpwnam($0)?.pointee.pw_uid }
+                try selection.effectiveUsers.formUnion(identifiers(in: value) { getpwnam($0)?.pointee.pw_uid })
             case "P":
-                selection.parents = try identifiers(in: value) { _ in nil }
+                try selection.parents.formUnion(identifiers(in: value) { _ in nil })
             case "g":
-                selection.processGroups = try identifiers(in: value) { _ in nil }
+                try selection.processGroups.formUnion(identifiers(in: value) { _ in nil })
             case "t":
-                selection.terminals = try Set(split(value).map(terminal(named:)))
+                try selection.terminals.formUnion(split(value).map(terminal(named:)))
             case "a":
                 selection.includesAncestors = true
             case "f":
@@ -109,13 +111,16 @@ extension KillCommand {
                 // -l prints and still kills.
                 break
             }
-            isNarrowed = isNarrowed || "GUuPgtno".contains(option)
+            isNarrowed = isNarrowed || "FGUuPgtno".contains(option)
         }
         guard isNarrowed || !scanner.operands.isEmpty else {
             throw Harmless.invalidArguments
         }
-        // Everything but the newest is a lot; the newest alone is not.
-        if selection.age != nil, !selection.isInverted {
+        guard !checksLock || selection.picksUnknownProcess else {
+            throw Harmless.invalidArguments
+        }
+        // Everything but one is a lot; one alone is not.
+        if selection.age != nil || selection.picksUnknownProcess, !selection.isInverted {
             throw Harmless.picksOne
         }
         selection.patterns = scanner.operands
@@ -233,7 +238,10 @@ extension KillCommand {
                 selection.terminals = try [terminal(named: name)]
                 isNarrowed = true
             case "u":
-                user = try identifiers(in: value) { getpwnam($0)?.pointee.pw_uid }.first
+                guard let value, let identifier = UInt32(value) ?? getpwnam(value)?.pointee.pw_uid else {
+                    throw Harmless.invalidArguments
+                }
+                user = identifier
                 isNarrowed = true
             default:
                 break
@@ -252,6 +260,7 @@ extension KillCommand {
             // Without -u it only looks at the processes of whoever runs it,
             // unless that is root.
             selection.isLimitedToOwnProcesses = true
+            selection.ownsByEffectiveUser = usesEffectiveUser
         }
         selection.patterns = scanner.operands
         return KillCommand(signalNumber: signalNumber, selection: selection, operands: scanner.operands)

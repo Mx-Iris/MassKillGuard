@@ -28,13 +28,33 @@ extension ProcessIdentifier {
         return ancestors
     }
 
-    private func currentParent() -> ProcessIdentifier? {
+    /// The parent of the process right now.
+    public func currentParent() -> ProcessIdentifier? {
+        kernelInformation().map { ProcessIdentifier(rawValue: $0.kp_eproc.e_ppid) }
+    }
+
+    /// When the process started, in seconds since 1970. Together with the
+    /// number this tells it apart from all others.
+    public var startTime: Double? {
+        kernelInformation().map { information in
+            let start = information.kp_proc.p_un.__p_starttime
+            return Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000
+        }
+    }
+
+    /// Whether both belong to the same session.
+    public func isInSession(of other: ProcessIdentifier) -> Bool {
+        let session = getsid(rawValue)
+        return session != -1 && session == getsid(other.rawValue)
+    }
+
+    private func kernelInformation() -> kinfo_proc? {
         var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, rawValue]
         var information = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         guard sysctl(&name, 4, &information, &size, nil, 0) == 0, size > 0 else {
             return nil
         }
-        return ProcessIdentifier(rawValue: information.kp_eproc.e_ppid)
+        return information
     }
 }

@@ -56,6 +56,11 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
         .testTarget(
+            name: "MassKillGuardTests",
+            dependencies: ["mass-kill-guard", "MassKillGuardCore", processInformationCore],
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
             name: "MassKillGuardCoreTests",
             dependencies: ["MassKillGuardCore", "TestingSupport"],
             swiftSettings: swiftSettings

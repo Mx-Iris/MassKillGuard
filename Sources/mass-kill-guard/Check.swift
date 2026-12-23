@@ -10,6 +10,8 @@ struct Check: ParsableCommand {
         usage: "mass-kill-guard check [--list] pkill <arguments>"
     )
 
+    @OptionGroup var common: CommonOptions
+
     @Flag(help: "Print only the process identifiers.")
     var list = false
 
@@ -30,8 +32,13 @@ struct Check: ParsableCommand {
             print(processes.map(\.identifier.rawValue).sorted().map(String.init).joined(separator: "\n"))
             return
         }
-        guard let plan = KillPlan(killCommand, runBy: .current, in: snapshot, policy: KillPolicy()) else {
-            print("harmless: a pattern is not a valid regular expression")
+        guard DeadlySignal.numbers.contains(killCommand.signalNumber) else {
+            print("harmless: signal \(killCommand.signalNumber) is not one that is sent to end processes")
+            return
+        }
+        let policy = ConfigurationStore(url: common.paths.configuration).current.policy
+        guard let plan = KillPlan(killCommand, runBy: .current, in: snapshot, policy: policy) else {
+            print("cannot tell: a pattern is not a valid regular expression, or too large to try")
             return
         }
         let programs = Dictionary(grouping: plan.targets, by: \.program).sorted { ($1.value.count, $0.key.description) < ($0.value.count, $1.key.description) }

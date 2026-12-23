@@ -1,18 +1,26 @@
 import ArgumentParser
 import EndpointSecurityEvents
 import Foundation
+import MassKillGuardCore
+import ProcessInformationCore
 
 /// What a running guard says about itself.
 struct GuardState: Codable, Sendable {
     var processIdentifier: Int32
     var startDate: Date
+    /// When the kernel says the process started. After a restart another
+    /// process can have the same number, but not the same time.
+    var processStartTime: Double?
+
+    static var current: GuardState {
+        let process = ProcessIdentifier.current
+        return GuardState(processIdentifier: process.rawValue, startDate: Date(), processStartTime: process.startTime)
+    }
 
     static func read(_ url: URL) -> GuardState? {
         guard let state = try? JSONDecoder().decode(GuardState.self, from: Data(contentsOf: url)),
-              // Without root the answer for a process of root is EPERM.
-              kill(state.processIdentifier, 0) == 0 || errno == EPERM,
-              // Another process may have the number after a restart.
-              state.startDate > Date(timeIntervalSinceNow: -ProcessInfo.processInfo.systemUptime - 60) else {
+              let startTime = ProcessIdentifier(rawValue: state.processIdentifier).startTime,
+              startTime == state.processStartTime else {
             return nil
         }
         return state
@@ -39,8 +47,7 @@ struct Daemon: AsyncParsableCommand {
         try client.authorize(.exec, fallback: .allow) { await launches.decide($0) }
         try client.authorize(.signal, fallback: .allow) { await signals.decide($0) }
 
-        let state = GuardState(processIdentifier: getpid(), startDate: Date())
-        try common.paths.state.write(JSONEncoder().encode(state))
+        try common.paths.state.write(JSONEncoder().encode(GuardState.current))
         print("ready")
         while !Task.isCancelled {
             try await Task.sleep(for: .seconds(86400))

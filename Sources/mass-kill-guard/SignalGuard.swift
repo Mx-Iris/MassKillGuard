@@ -17,8 +17,12 @@ struct SignalGuard: Sendable {
               Self.mayEnd(target.auditToken, by: sender.auditToken) else {
             return .allow
         }
-        let parent = sender.parentAuditToken?.processIdentifier
-        guard !Family(of: sender.processIdentifier, parent: parent)
+        // The parent only has a part in it within the same session: the shell of
+        // a terminal has its own, and its parent holds all other shells too.
+        let parent = sender.parentAuditToken.map(\.processIdentifier).flatMap { parent in
+            parent.isInSession(of: sender.processIdentifier) ? parent : nil
+        }
+        guard !Family(of: sender.processIdentifier, parent: parent, isSameSession: true)
             .contains(ancestors: target.processIdentifier.currentAncestors()) else {
             return .allow
         }
@@ -68,7 +72,8 @@ struct SignalGuard: Sendable {
         let event = LoggedEvent(
             date: Date(), layer: .signal, outcome: outcome, reason: "\(reason)",
             commandLine: arguments?.arguments ?? [sender.executable.path.string],
-            user: sender.auditToken.effectiveUserIdentifier.rawValue, workingDirectory: nil,
+            user: sender.auditToken.effectiveUserIdentifier.rawValue,
+            workingDirectory: sender.processIdentifier.workingDirectory,
             herdrPane: arguments?.environmentValue(named: "HERDR_PANE_ID"),
             ancestors: ancestors.map { (try? $0.executablePath())?.string ?? "\($0)" }, programs: [:]
         )
@@ -86,11 +91,14 @@ struct SignalGuard: Sendable {
 final class SignalBursts: Sendable {
     private struct Burst {
         var targets: Set<KillTarget>
+        let startTime = ContinuousClock.now
         var lastTime: ContinuousClock.Instant
     }
 
     private let bursts = OSAllocatedUnfairLock(initialState: [ProcessIdentifier: Burst]())
     private let quietTime = Duration.seconds(1)
+    /// A source that never gives up is reported all the same, again and again.
+    private let longestTime = Duration.seconds(5)
 
     /// - Returns: Whether this is the first of a series.
     func add(_ targets: [KillTarget], from source: ProcessIdentifier) -> Bool {
@@ -106,8 +114,9 @@ final class SignalBursts: Sendable {
     func finish(_ source: ProcessIdentifier) async -> [KillTarget] {
         while true {
             try? await Task.sleep(for: quietTime / 2)
-            let targets: [KillTarget]? = bursts.withLock { [quietTime] bursts in
-                guard let burst = bursts[source], burst.lastTime.duration(to: .now) < quietTime else {
+            let targets: [KillTarget]? = bursts.withLock { [quietTime, longestTime] bursts in
+                guard let burst = bursts[source], burst.lastTime.duration(to: .now) < quietTime,
+                      burst.startTime.duration(to: .now) < longestTime else {
                     return Array(bursts.removeValue(forKey: source)?.targets ?? [])
                 }
                 return nil
@@ -116,5 +125,18 @@ final class SignalBursts: Sendable {
                 return targets
             }
         }
+    }
+}
+
+extension ProcessIdentifier {
+    /// The directory the process works in.
+    fileprivate var workingDirectory: String? {
+        guard let information = try? information(.vnodePathInformation) else {
+            return nil
+        }
+        let path = withUnsafeBytes(of: information.pvi_cdir.vip_path) { bytes in
+            String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return path.isEmpty ? nil : path
     }
 }

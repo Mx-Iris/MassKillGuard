@@ -58,7 +58,14 @@ codesign --force --sign - --identifier $label --entitlements $staging/entitlemen
 
 stopService
 # Whoever can write to a program that root runs is root, so all of this belongs to root.
-sudo install -d -o root -g wheel -m 755 ${program:h} ${link:h} /Library/Logs/MassKillGuard
+for needed in ${program:h} ${link:h} /Library/Logs/MassKillGuard; do
+    # Leaves a directory that exists the way it is.
+    [[ -d $needed ]] || sudo install -d -o root -g wheel -m 755 $needed
+done
+if [[ $(stat -f %u ${program:h}) != 0 || -n $(find ${program:h} -maxdepth 0 -perm +022 ! -perm -1000) ]]; then
+    print -u2 "others can write to ${program:h}, so the service would not be safe there"
+    exit 1
+fi
 sudo install -S -o root -g wheel -m 755 $staging/mass-kill-guard $program
 sudo install -S -o root -g wheel -m 644 $directory/$label.plist $service
 sudo ln -sfh $program $link

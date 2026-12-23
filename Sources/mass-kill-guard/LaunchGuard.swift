@@ -23,8 +23,11 @@ struct LaunchGuard: Sendable {
         // When something cannot be worked out the command runs. The signals
         // are still looked at one by one.
         guard let snapshot = try? ProcessSnapshot.current(),
-              let plan = KillPlan(command, runBy: process, in: snapshot, policy: configuration.policy),
-              case .deny(let reason) = plan.verdict else {
+              let plan = KillPlan(command, runBy: process, in: snapshot, policy: configuration.policy) else {
+            context.note("cannot tell whom this would end: \(arguments)")
+            return .allow
+        }
+        guard case .deny(let reason) = plan.verdict else {
             return .allow
         }
 

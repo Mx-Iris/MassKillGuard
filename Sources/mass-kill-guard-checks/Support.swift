@@ -100,7 +100,10 @@ struct Targets {
     }
 
     func alive() throws -> [RunningProcess] {
-        try ProcessSnapshot.current().processes.filter { $0.executablePath?.string.hasPrefix(directory.path + "/") ?? false }
+        // The path of a program that was deleted cannot be read any more.
+        try ProcessSnapshot.current().processes.filter { process in
+            (process.executablePath?.string ?? process.arguments.first ?? "").hasPrefix(directory.path + "/")
+        }
     }
 
     /// Whom the guard has spared.
@@ -112,6 +115,11 @@ struct Targets {
         let counts = Dictionary(grouping: alive) { $0.executablePath?.lastComponent?.string ?? "" }.mapValues(\.count)
         let mostCommon = counts.values.max() ?? 0
         return (alive.count, programs.count { (counts[$0] ?? 0) < mostCommon }, programs.count)
+    }
+
+    /// Removes the programs while they run, as an update does.
+    func deletePrograms() throws {
+        try FileManager.default.removeItem(at: directory)
     }
 
     /// Ends the rest with a signal the guard does not care about.

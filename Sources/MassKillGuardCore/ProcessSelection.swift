@@ -42,6 +42,10 @@ public struct ProcessSelection: Equatable, Sendable {
     /// Whether the processes that led to the command are picked as well.
     public var includesAncestors = false
 
+    /// Whether the only process that matches is named in a file, which nobody
+    /// has read here.
+    public var picksUnknownProcess = false
+
     /// The name `killall -c` asks for in addition to the patterns.
     public var requiredName: String?
 
@@ -52,6 +56,9 @@ public struct ProcessSelection: Equatable, Sendable {
     /// Whether only processes of the user who runs the command are picked,
     /// unless that is root.
     public var isLimitedToOwnProcesses = false
+
+    /// Whether the effective user decides whose process one is.
+    public var ownsByEffectiveUser = false
 
     // Empty sets do not restrict anything.
     public var effectiveUsers: Set<UInt32> = []
@@ -70,13 +77,18 @@ public struct ProcessSelection: Equatable, Sendable {
     ///
     /// - Parameter command: The process that runs `pkill` or `killall`.
     /// - Returns: `nil` when a pattern is not a valid regular expression, in
-    ///   which case the command gives up.
+    ///   which case the command gives up, or when it is too large to try.
     public func processes(in snapshot: ProcessSnapshot, pickedBy command: ProcessIdentifier) -> [RunningProcess]? {
         let matchers: [any NameMatcher]
         let requiredMatcher: (any NameMatcher)?
         do {
             matchers = try patterns.map(makeMatcher)
             requiredMatcher = try requiredName.map(makeRequiredMatcher)
+        } catch RegularExpression.Failure.invalid where name == .programName && needsArguments {
+            // killall warns and takes everything for a plain name instead.
+            var literal = self
+            literal.isLiteral = true
+            return literal.processes(in: snapshot, pickedBy: command)
         } catch {
             return nil
         }
@@ -84,7 +96,8 @@ public struct ProcessSelection: Equatable, Sendable {
             process.identifier != command && !process.isKernelProcess
                 && !(needsArguments && process.arguments.isEmpty)
         }
-        let matches = candidates.filter { process in
+        // The one process that is not known hardly matters among the others.
+        let matches = picksUnknownProcess ? [] : candidates.filter { process in
             let text = text(of: process)
             return satisfiesConditions(process, of: snapshot[command])
                 && (requiredMatcher?.matches(text) ?? true)
@@ -109,7 +122,8 @@ public struct ProcessSelection: Equatable, Sendable {
         func isMet(_ allowed: Set<UInt32>, _ value: UInt32) -> Bool {
             allowed.isEmpty || allowed.contains(value)
         }
-        if isLimitedToOwnProcesses, let command, command.realUser != .root, process.realUser != command.realUser {
+        if isLimitedToOwnProcesses, let command, command.realUser != .root,
+           command.realUser != (ownsByEffectiveUser ? process.effectiveUser : process.realUser) {
             return false
         }
         // 0 stands for the process group of the command itself.
@@ -164,15 +178,22 @@ private struct NamePrefix: NameMatcher {
 
 /// An extended regular expression of the C library, the one the tools use.
 private final class RegularExpression: NameMatcher {
-    struct Invalid: Error {}
+    enum Failure: Error {
+        case invalid
+        /// Compiling it would take too much memory.
+        case tooLarge
+    }
 
     private var expression = regex_t()
     private let isExact: Bool
 
     init(_ pattern: String, ignoresCase: Bool, isExact: Bool) throws {
         self.isExact = isExact
+        guard ExpressionSize.estimate(pattern) <= ExpressionSize.limit else {
+            throw Failure.tooLarge
+        }
         guard regcomp(&expression, pattern, REG_EXTENDED | (ignoresCase ? REG_ICASE : 0)) == 0 else {
-            throw Invalid()
+            throw Failure.invalid
         }
     }
 

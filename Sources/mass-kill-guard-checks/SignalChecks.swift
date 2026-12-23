@@ -6,13 +6,13 @@ import System
 
 /// Runs `script` against forty targets of eight programs and expects at most
 /// four programs to lose anybody.
-private func checkIsStopped(_ program: String, user: String? = nil, _ script: (Targets) -> String) throws {
+private func checkIsStopped(_ program: String, user: String? = nil, survivorCount: Int = 36, _ script: (Targets) -> String) throws {
     let guardian = try Guard(program: program, enforcesSignals: true)
     let targets = try Targets(programCount: 8, count: 40, user: user)
     defer { try? targets.end() }
     try shell(script(targets))
     let survivors = try targets.survivors()
-    try expect(survivors.count >= 36, "only \(survivors.count) of 40 survived")
+    try expect(survivors.count >= survivorCount, "only \(survivors.count) of 40 survived")
     let event = try guardian.events(atLeast: 1).last
     try expectEqual(event?["layer"] as? String, "signal", "the layer in the log")
     try expectEqual(event?["outcome"] as? String, "stopped", "the outcome in the log")
@@ -34,7 +34,8 @@ let signalChecks: [Check] = [
         try checkIsStopped(program) { "perl -e 'kill 9, $_ for split /\\s+/, `pgrep -f \($0.pattern)`'" }
     },
     Check(name: "ending everything of a user is stopped") { program in
-        try checkIsStopped(program, user: "nobody") { _ in "sudo -n -u nobody /bin/kill -TERM -1" }
+        // The kernel asks about all of them before it ends the first.
+        try checkIsStopped(program, user: "nobody", survivorCount: 40) { _ in "sudo -n -u nobody /bin/kill -TERM -1" }
     },
     Check(name: "a script can end what it has started") { program in
         let guardian = try Guard(program: program, enforcesSignals: true)
@@ -47,6 +48,28 @@ let signalChecks: [Check] = [
             try expectEqual(targets.survivors().count, 8, "processes after \(ending)")
         }
         try expectEqual(guardian.events().count, 0, "events")
+    },
+    Check(name: "the shell of one terminal cannot end what runs in the others") { program in
+        let guardian = try Guard(program: program, enforcesSignals: true)
+        let targets = try Targets(programCount: 8, count: 8)
+        defer { try? targets.end() }
+        let paths = try targets.alive().compactMap { $0.executablePath?.string }.sorted()
+        let starts = paths.map { "\($0) target > /dev/null 2>&1 < /dev/null & children=\"$children $!\"" }.joined(separator: "\n")
+        // Like a terminal, this shell has started everything, and the one who
+        // ends it leads a session of its own.
+        try shell("\(starts)\n sleep 0.3; perl -MPOSIX -e 'POSIX::setsid(); kill 9, $_ for @ARGV' $children")
+        try expectEqual(targets.survivors().count, 12, "survivors")
+        withExtendedLifetime(guardian) {}
+    },
+    Check(name: "somebody who never gives up is reported all the same") { program in
+        let guardian = try Guard(program: program, enforcesSignals: true)
+        let targets = try Targets(programCount: 8, count: 40)
+        defer { try? targets.end() }
+        try shell("(for i in $(seq 1 20); do pgrep -f \(targets.pattern) | xargs kill; sleep 0.4; done) > /dev/null 2>&1 < /dev/null & sleep 6")
+        let event = try guardian.events(atLeast: 1).last
+        try expectEqual(event?["outcome"] as? String, "stopped", "the outcome in the log")
+        try expect(event?["workingDirectory"] as? String != nil, "the log does not say where")
+        try expect(targets.survivors().count >= 36, "too few survived")
     },
     Check(name: "observing writes down what enforcing would stop") { program in
         let guardian = try Guard(program: program)

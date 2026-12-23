@@ -14,6 +14,10 @@ public struct RunningProcess: Hashable, Sendable {
     /// The device of the terminal that controls the process, if one does.
     public var terminalDevice: dev_t?
 
+    /// The session, which is the number of the process that leads it. Every
+    /// terminal has one of its own.
+    public var session: pid_t
+
     /// Seconds since 1970.
     public var startTime: Double
 
@@ -36,7 +40,7 @@ public struct RunningProcess: Hashable, Sendable {
     public init(
         identifier: ProcessIdentifier, parentIdentifier: ProcessIdentifier, processGroup: pid_t,
         realUser: UserIdentifier, effectiveUser: UserIdentifier, realGroup: GroupIdentifier,
-        terminalDevice: dev_t?, startTime: Double, isKernelProcess: Bool, shortName: String,
+        terminalDevice: dev_t?, session: pid_t, startTime: Double, isKernelProcess: Bool, shortName: String,
         executablePath: FilePath?, arguments: [String], herdrPane: String?
     ) {
         self.identifier = identifier
@@ -46,6 +50,7 @@ public struct RunningProcess: Hashable, Sendable {
         self.effectiveUser = effectiveUser
         self.realGroup = realGroup
         self.terminalDevice = terminalDevice
+        self.session = session
         self.startTime = startTime
         self.isKernelProcess = isKernelProcess
         self.shortName = shortName
@@ -61,8 +66,13 @@ public struct RunningProcess: Hashable, Sendable {
     }
 
     /// Whether a process of `user` may send signals to this one.
+    ///
+    /// Nobody can end `launchd`, not even root.
     public func canBeSignalled(by user: UserIdentifier) -> Bool {
-        user == .root || user == realUser || user == effectiveUser
+        guard identifier != .launchd else {
+            return false
+        }
+        return user == .root || user == realUser || user == effectiveUser
     }
 }
 
@@ -136,6 +146,7 @@ extension RunningProcess {
             effectiveUser: UserIdentifier(rawValue: information.kp_eproc.e_ucred.cr_uid),
             realGroup: GroupIdentifier(rawValue: information.kp_eproc.e_pcred.p_rgid),
             terminalDevice: information.kp_proc.p_flag & P_CONTROLT != 0 ? information.kp_eproc.e_tdev : nil,
+            session: getsid(information.kp_proc.p_pid),
             startTime: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000,
             isKernelProcess: information.kp_proc.p_flag & P_SYSTEM != 0,
             shortName: withUnsafeBytes(of: information.kp_proc.p_comm) { bytes in

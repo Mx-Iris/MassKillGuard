@@ -16,6 +16,7 @@ extension RunningProcess {
         realGroup: UInt32 = 20,
         terminal: dev_t? = nil,
         startTime: Double = 0,
+        session: pid_t = 1,
         shortName: String? = nil,
         herdrPane: String? = nil
     ) -> RunningProcess {
@@ -28,6 +29,7 @@ extension RunningProcess {
             effectiveUser: UserIdentifier(rawValue: effectiveUser ?? user),
             realGroup: GroupIdentifier(rawValue: realGroup),
             terminalDevice: terminal,
+            session: session,
             startTime: startTime,
             isKernelProcess: false,
             shortName: shortName ?? String(program.split(separator: "/").last?.prefix(16) ?? ""),

@@ -36,11 +36,13 @@ expect 'an ordinary user cannot replace the program' '! touch /Library/Privilege
 expect 'a service that ends comes back' 'old=$(sudo launchctl print system/local.mass-kill-guard | awk "/pid = /{print \$3}"); sudo kill -KILL $old; sleep 12; new=$(sudo launchctl print system/local.mass-kill-guard | awk "/pid = /{print \$3}"); [[ -n $new && $new != $old ]] && mass-kill-guard status'
 expect 'enforcing survives' 'sudo mass-kill-guard enforce && mass-kill-guard status | grep -q "signals: enforcing"'
 if $restarts; then
+    ssh $connection $host 'sudo launchctl reboot logout' > /dev/null 2>&1
+    expect 'logging out works while signals are stopped' 'for i in {1..30}; do [[ $(stat -f %Su /dev/console) == root ]] && exit 0; pgrep -x Finder > /dev/null || exit 0; sleep 1; done; exit 1'
     ssh $connection $host 'sudo shutdown -r now' > /dev/null 2>&1
     sleep 15
     for attempt in {1..60}; do ssh $connection $host '/usr/local/bin/mass-kill-guard status' > /dev/null 2>&1 && break; sleep 2; done
     expect 'it runs after a restart, with its settings' 'mass-kill-guard status | grep -q "signals: enforcing"'
-    expect 'nothing was stopped by the restart' '! grep -q "\"outcome\":\"stopped\"" /Library/Logs/MassKillGuard/events.jsonl'
+    expect 'nothing was stopped by logging out and restarting' '! grep -q "\"outcome\":\"stopped\"" /Library/Logs/MassKillGuard/events.jsonl'
 fi
 expect 'uninstalling' 'cd mass-kill-guard-installation && ./install.sh --uninstall'
 expect 'nothing is left' '! sudo launchctl print system/local.mass-kill-guard && ! ls /Library/PrivilegedHelperTools/local.mass-kill-guard /Library/LaunchDaemons/local.mass-kill-guard.plist /usr/local/bin/mass-kill-guard /var/db/mass-kill-guard "/Library/Application Support/MassKillGuard" /Library/Logs/MassKillGuard 2>/dev/null | grep -q .'

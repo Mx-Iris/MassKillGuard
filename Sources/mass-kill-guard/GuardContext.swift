@@ -12,6 +12,8 @@ final class GuardContext: Sendable {
 
     private let log: EventLog
     private let notifier = UserNotifier()
+    /// Everything that can wait until the decision is made, in order.
+    private let reports = DispatchQueue(label: "MassKillGuard.reports")
     private let window = OSAllocatedUnfairLock(initialState: KillWindow())
 
     init(paths: GuardPaths) {
@@ -37,10 +39,20 @@ final class GuardContext: Sendable {
     }
 
     /// Writes an event down, and tells the user when something was stopped.
+    /// Returns at once: whoever caused the event waits for the decision.
     func report(_ event: LoggedEvent, source: ProcessIdentifier) {
-        log.append(event)
-        if event.outcome == .stopped {
-            notifier.notify(about: event, source: event.herdrPane ?? "\(source)")
+        reports.async { [log, notifier] in
+            log.append(event)
+            if event.outcome == .stopped {
+                notifier.notify(about: event, source: event.herdrPane ?? "\(source)")
+            }
+        }
+    }
+
+    /// Writes a line to the log of the service.
+    func note(_ text: String) {
+        reports.async {
+            FileHandle.standardError.write(Data("\(Date().formatted(.iso8601)) \(text)\n".utf8))
         }
     }
 }

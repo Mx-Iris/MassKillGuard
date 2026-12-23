@@ -23,6 +23,16 @@ struct GuardConfiguration: Codable, Equatable, Sendable {
     }
 }
 
+/// Thrown instead of replacing settings that cannot be understood.
+struct InvalidConfiguration: Error, CustomStringConvertible {
+    var path: String
+    var reason: String
+
+    var description: String {
+        "\(path) cannot be understood, so it stays as it is. Correct it or delete it first. \(reason)"
+    }
+}
+
 /// Keeps the settings and reads them again when the file changes.
 final class ConfigurationStore: Sendable {
     private struct State {
@@ -65,8 +75,18 @@ final class ConfigurationStore: Sendable {
     }
 
     /// Changes the settings in the file.
+    ///
+    /// - Throws: When the file cannot be understood. Writing it would lose what
+    ///   somebody has set there.
     func update(_ change: (inout GuardConfiguration) -> Void) throws {
-        var configuration = current
+        var configuration = GuardConfiguration()
+        if FileManager.default.fileExists(atPath: url.path) {
+            do {
+                configuration = try JSONDecoder().decode(GuardConfiguration.self, from: Data(contentsOf: url))
+            } catch {
+                throw InvalidConfiguration(path: url.path, reason: "\(error)")
+            }
+        }
         change(&configuration)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

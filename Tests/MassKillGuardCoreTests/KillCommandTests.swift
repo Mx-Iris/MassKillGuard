@@ -56,6 +56,23 @@ struct PkillCommandTests {
         #expect(selection.patterns.isEmpty)
     }
 
+    @Test("a condition that is given twice adds up")
+    func repeatedConditions() throws {
+        let selection = try #require(parse("-u", "501", "-u", "0", "-U", "1", "-U", "2", "-P", "3", "-P", "4", "-g", "5", "-g", "6", "-G", "7", "-G", "8")).selection
+        #expect(selection.effectiveUsers == [501, 0])
+        #expect(selection.realUsers == [1, 2])
+        #expect(selection.parents == [3, 4])
+        #expect(selection.processGroups == [5, 6])
+        #expect(selection.realGroups == [7, 8])
+    }
+
+    @Test("a file with one process stands for all others when inverted", arguments: [["-v", "-F", "/x"], ["-F", "/x", "-L", "-v"]])
+    func invertedFile(arguments: [String]) throws {
+        let selection = try #require(KillCommand(tool: .pkill, arguments: arguments)).selection
+        #expect(selection.isInverted)
+        #expect(selection.picksUnknownProcess)
+    }
+
     @Test("a command that cannot end several processes is none", arguments: [
         [], ["-f"], ["-Z", "x"], ["-u"], ["-u", "nobody-has-this-name", "x"], ["-u", "", "x"], ["-u", "1,,2", "x"],
         ["-I", "x"], ["-q", "x"], ["-L", "x"], ["-d", ",", "x"], ["-F", "/tmp/pid"], ["-n", "x"], ["-o", "x"], ["-t", "no-such-terminal"],
@@ -103,6 +120,8 @@ struct KillallCommandTests {
         #expect(command.selection.patterns.isEmpty)
         #expect(!command.selection.isLimitedToOwnProcesses)
         #expect(parse("-e", "-u", "root", "x")?.selection.effectiveUsers == [0])
+        // Unlike pkill it only reads decimal numbers.
+        #expect(parse("-u", "0501", "x")?.selection.realUsers == [501])
     }
 
     @Test("-m makes names expressions, -c asks for one more")

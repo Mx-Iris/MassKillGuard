@@ -55,10 +55,11 @@ public struct KillTarget: Hashable, Sendable {
 
 /// How much may end at once.
 public struct KillPolicy: Codable, Equatable, Sendable {
-    /// Ending this many different programs is too much.
+    /// Ending this many different programs is too much. 0 turns this off.
     public var programLimit: Int
 
-    /// Ending this many different conversations with agents is too much.
+    /// Ending this many different conversations with agents is too much. 0
+    /// turns this off.
     public var agentSessionLimit: Int
 
     /// Signals of one source count together when they are this close.
@@ -105,11 +106,11 @@ public struct KillPolicy: Codable, Equatable, Sendable {
             return .deny(.protectedProgram(protected.program))
         }
         let sessionCount = Set(targets.compactMap(\.agentSession)).count
-        if sessionCount >= agentSessionLimit {
+        if agentSessionLimit > 0, sessionCount >= agentSessionLimit {
             return .deny(.severalAgentSessions(sessionCount))
         }
         let programCount = Set(targets.map(\.program)).count
-        if programCount >= programLimit {
+        if programLimit > 0, programCount >= programLimit {
             return .deny(.manyPrograms(programCount))
         }
         return .allow

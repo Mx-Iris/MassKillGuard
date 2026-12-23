@@ -66,6 +66,36 @@ struct ProcessSelectionTests {
         #expect(try pick(.killall, "--", "-zsh") == [11])
     }
 
+    @Test("everybody else is picked when only a file knows the one")
+    func invertedFile() throws {
+        #expect(try pick(.pkill, "-v", "-F", "/tmp/some.pid") == [1, 10, 11, 20, 21, 22, 23, 24])
+    }
+
+    @Test("killall takes an invalid expression for a name and goes on")
+    func killallWithInvalidExpression() throws {
+        #expect(try pick(.killall, "-m", "*", "cat") == [21])
+    }
+
+    @Test("killall -e looks at the effective user")
+    func effectiveUser() throws {
+        let snapshot = ProcessSnapshot([
+            .fixture(12, "killall", parent: 1), .fixture(30, "tool", user: 501, effectiveUser: 0), .fixture(31, "tool", user: 0, effectiveUser: 501),
+        ])
+        func pick(_ arguments: String...) throws -> [pid_t] {
+            let command = try #require(KillCommand(tool: .killall, arguments: arguments))
+            return try #require(command.selection.processes(in: snapshot, pickedBy: 12)).map(\.identifier.rawValue)
+        }
+        #expect(try pick("tool") == [30])
+        #expect(try pick("-e", "tool") == [31])
+    }
+
+    @Test("an expression that would take gigabytes is not tried", arguments: ["((((a{255}){255}){255}){255})", "(a{9,99}){99}{99}{99}"])
+    func hugeExpression(pattern: String) throws {
+        let command = try #require(KillCommand(tool: .pkill, arguments: [pattern]))
+        #expect(command.selection.processes(in: snapshot, pickedBy: 12) == nil)
+        #expect(try pick(.pkill, "c{1}a{1,3}t") == [21, 22, 23, 24])
+    }
+
     @Test("an invalid expression picks nobody, because the command gives up")
     func invalidExpression() throws {
         let command = try #require(KillCommand(tool: .pkill, arguments: ["("]))

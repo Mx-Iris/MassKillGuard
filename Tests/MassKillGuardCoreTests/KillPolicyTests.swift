@@ -50,6 +50,14 @@ struct KillPolicyTests {
         #expect(policy.verdict(ending: [target(15, "claudette"), target(16, "claudette")]) == .allow)
     }
 
+    @Test("a limit of zero turns a rule off")
+    func disabledRules() {
+        let policy = KillPolicy(programLimit: 0, agentSessionLimit: 0)
+        let targets = (0 ..< 50).map { KillTarget.fixture(ProcessIdentifier(rawValue: 100 + $0), FilePath("/usr/bin/tool-\($0)")) }
+        #expect(policy.verdict(ending: targets) == .allow)
+        #expect(policy.verdict(ending: []) == .allow)
+    }
+
     @Test("the server of herdr holds all sessions, a client does not")
     func herdrServer() {
         #expect(policy.verdict(ending: [target(10, "/opt/homebrew/bin/herdr", "server")]) != .allow)
@@ -87,6 +95,40 @@ struct KillPlanTests {
         #expect(try plan([make] + tools(parent: 50)).targets.isEmpty)
         // The agent above the shell has started more than this one task.
         #expect(try plan(tools(parent: 10)).verdict == .deny(.manyPrograms(8)))
+    }
+
+    @Test("a program that was replaced while it runs still counts")
+    func replacedPrograms() throws {
+        var server = RunningProcess.fixture(50, "/opt/homebrew/bin/herdr", "server", "tool")
+        server.executablePath = nil
+        #expect(try plan([server]).verdict != .allow)
+        let others = tools(parent: 1).map { tool in
+            var tool = tool
+            tool.executablePath = nil
+            return tool
+        }
+        #expect(try plan(others).verdict == .deny(.manyPrograms(8)))
+    }
+
+    @Test("the parent of a shell somebody types in is not family")
+    func interactiveShell() throws {
+        let snapshot = ProcessSnapshot([
+            .fixture(1, "/sbin/launchd", parent: 0, user: 0),
+            .fixture(10, "herdr", "server"),
+            // Runs in the place of the shell of a pane, and leads its session.
+            .fixture(12, "pkill", parent: 10, session: 12),
+        ] + tools(parent: 10))
+        let command = try #require(KillCommand(tool: .pkill, arguments: ["-f", "tool"]))
+        let plan = try #require(KillPlan(command, runBy: 12, in: snapshot, policy: KillPolicy()))
+        #expect(plan.verdict == .deny(.manyPrograms(8)))
+    }
+
+    @Test("launchd does not count, because nobody can end it")
+    func launchd() throws {
+        let four = Array(tools(parent: 1, user: 502).prefix(4))
+        let snapshot = ProcessSnapshot([.fixture(1, "/sbin/launchd", parent: 0, user: 0), .fixture(12, "killall", user: 0)] + four)
+        let command = try #require(KillCommand(tool: .killall, arguments: ["-m", "tool|launchd"]))
+        #expect(KillPlan(command, runBy: 12, in: snapshot, policy: KillPolicy())?.verdict == .allow)
     }
 
     @Test("processes that the user cannot end do not count")
