@@ -65,9 +65,9 @@
 
 **哪些不算进去。**
 
-- 自己人：发送者在同一个会话（session）里的启动链上，任何一个进程的后代——从 `kill`、`xargs`、脚本一直到终端里的 shell。编译脚本超时后清掉自己起的一串工具、模拟器关机、herdr 关掉一个窗格，都属于这种。到会话为止，是因为终端里每个 shell 自成一个会话，再往上是终端或 `herdr server`，底下挂着所有别的窗格，那些不是自己人。
+- 自己人：发送者在同一个会话（session）里的启动链上，任何一个进程的后代——从 `kill`、`xargs`、脚本一直到终端里的 shell。编译脚本超时后清掉自己起的一串工具、模拟器关机、herdr 关掉一个窗格，都属于这种。到会话为止，是因为终端里每个 shell 自成一个会话，再往上是终端或 `herdr server`，底下挂着所有别的窗格，那些不是自己人。唯一的例外是 `sudo`：它在终端里会给命令另开一个会话，链条从它这里穿过去。
 - 反正杀不掉的：发送者没有权限结束的进程，以及谁都杀不掉的 `launchd`。
-- 系统自己的服务发的信号：`/System`、`/usr/libexec`、`/usr/sbin`、`/sbin` 下的系统程序。注销、关机、重启不受影响。
+- 系统自己的服务发的信号：`/usr/libexec`、`/usr/sbin`、`/sbin`、`/System/Library/CoreServices`、`/System/Library/PrivateFrameworks` 下的系统程序。注销、关机、重启不受影响。`/System` 的其他地方不算：Tcl、Ruby、JavaScript 的解释器和「终端」都在那里，它们听人指挥。
 
 **来源怎么算。** 启动链上的每个进程各记一份，任一份超标就拦：脚本里反复跑 `pgrep … | xargs kill`，每轮的 `kill` 和 `xargs` 都是新进程，只有脚本是同一个。`launchd` 与系统服务不记。
 
@@ -81,7 +81,7 @@
 
 **先看后拦。** 启动层装上就生效，它算得准。信号层先只记录、不拒绝，用几天日志确认没有误伤，再运行 `sudo mass-kill-guard enforce` 打开。
 
-**出毛病时放行。** 算不出来、超时、程序崩溃，一律放行，算不出来的写进服务日志；后台服务由 `launchd` 自动拉起。宁可漏拦一次，不能让整台机器的命令都跑不了。
+**出毛病时放行。** 算不出来、超时、程序崩溃，一律放行，算不出来的写进系统日志；后台服务由 `launchd` 自动拉起。宁可漏拦一次，不能让整台机器的命令都跑不了。
 
 ### 非目标
 
@@ -98,7 +98,7 @@
 
 | 文件 / 类型 | 动作 | 改什么 | 为什么 | 步骤 |
 |---|---|---|---|---|
-| `Package.swift` | 新增 | 逻辑库、可执行文件、检查程序、测试；依赖 swift-endpoint-security（本地路径）、swift-proc、swift-argument-parser | 包骨架 | 1 |
+| `Package.swift` | 新增 | 逻辑库、可执行文件、检查程序、测试；依赖 swift-endpoint-security（本地路径）、swift-proc、swift-argument-parser、FrameworkToolbox | 包骨架 | 1 |
 | `MassKillGuardCore/KillCommand.swift` · `KillCommand` | 新增 | 解析 `pkill`、`killall` 的参数 | 启动层要知道它想杀谁 | 1 |
 | `MassKillGuardCore/ProcessSnapshot.swift` · `ProcessSnapshot`、`RunningProcess` | 新增 | 一次读出全部进程：身份、父进程、用户、命令行、启动时间 | 匹配与归属都要用 | 2 |
 | `MassKillGuardCore/ProcessSelection.swift` · `ProcessSelection` | 新增 | 照 `pkill`、`killall` 的规则选出进程 | 不能再运行 `pgrep` | 2 |
@@ -249,9 +249,9 @@ public struct KillWindow: Sendable {
 ```
 
 - **解析**：自己写一个与 BSD `getopt` 行为相同的循环，不用 `getopt` 本身，它有全局状态。信号选项先摘出来：`pkill` 只看第一个参数，`killall` 看全部参数。`killall` 的 `-l`、`-s`、`-d`，两者的 `-I`（逐个询问），以及参数不合法时，都不会成批杀进程，返回 `nil`。
-- **匹配**：用 `regcomp` / `regexec`，与原工具用同一套正则实现，`REG_EXTENDED`，`-i` 加 `REG_ICASE`。编译前先估算展开后的大小，超过 5 万个字符就不试：实测 `((((a{255}){255}){255}){255})` 20 秒吃掉 41 GB 内存，而写这条命令不需要任何权限。
+- **匹配**：用 `regcomp` / `regexec`，与原工具用同一套正则实现，`REG_EXTENDED`，`-i` 加 `REG_ICASE`。匹配词谁都能写，守卫却以 root 运行，所以有三道限制：全部匹配词展开后的总大小超过 1000 就不试；一次只编译一个；比对超过 3 秒就放弃。实测 `((((a{255}){255}){255}){255})` 20 秒吃掉 41 GB 内存，`((a?){50}){40}` 要 5 秒——含可省略部分的，耗时按大小的平方增长。
 - **agent 会话**：`argv[0]` 的最后一段在名单里就是 agent 进程；会话用环境变量 `HERDR_PANE_ID` 区分，没有就用进程号。
-- **算不出来**（正则不合法或太大、进程表读取失败）：放行，写服务日志。正则不合法时 `pkill` 自己会报错退出；`killall -m` 不会，它改成按字面名匹配，本工具照做。
+- **算不出来**（正则不合法或太大、进程表读取失败）：放行，写进系统日志（`subsystem` 为 `local.mass-kill-guard`）。正则不合法时 `pkill` 自己会报错退出；`killall -m` 不会，它改成按字面名匹配，本工具照做。
 
 ### 后台服务
 
@@ -330,7 +330,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
    - 证据：`swift test`（虚拟机里）退出码 0，37 项通过；`accident` 一项核对那条命令解析出 4 个匹配词、没有用户条件
 2. **进程快照、匹配与 `check` 命令** —— `ProcessSnapshot`、`ProcessSelection`、`check`
    - 依赖：步骤 1
-   - 行为：结果与系统的 `pgrep`、`killall -s` 一致，包括排除自己和祖先、`-f`、`-x`、`-v`、`-v -n`、`-v -o`、`-v -F`、`-P`、`-g`、`-u`、`-t`，以及重复写的条件；单独的 `-n`、`-o` 只选一个，不算；程序被升级替换后仍在运行的进程照样算；展开后过大的正则不编译；读不到命令行的进程按进程名比
+   - 行为：结果与系统的 `pgrep`、`killall -s` 一致，包括排除自己和祖先、`-f`、`-x`、`-v`、`-v -n`、`-v -o`、`-v -F`、`-P`、`-g`、`-u`、`-t`，以及重复写的条件；单独的 `-n`、`-o` 只选一个，选中 `herdr server` 时照样拦；程序被升级替换后仍在运行的进程照样算；展开后过大的正则不编译；读不到命令行的进程按进程名比
    - 验收：虚拟机里用 60 组参数分别跑 `mass-kill-guard check --list` 与 `pgrep` / `killall -s` → 名单逐个相同（允许两次之间新起或退出的进程不同）
    - 证据：`PASS check lists what pgrep and killall list`：65 组命令行逐个相同
 3. **判断规则** —— `ProgramIdentity`、`AgentSession`、`KillPolicy`、`Verdict`
@@ -392,5 +392,7 @@ C2. **检查点：装到 Ultra 上** —— 依赖：步骤 7
 | 2026-12-23 | 临时签名，不用 Developer ID | 实测没有描述文件的 Developer ID 签名会被系统拒绝；两台 Mac 都关了 SIP |
 | 2026-12-23 | 用户批准，开始实现 | 在当前会话里逐步做，只提交到本地仓库；步骤前后相依，不并行 |
 | 2026-12-23 | 来源与自己人都按同一会话里的整条启动链算，否掉「只算到父进程」 | 只算父进程两头都错：脚本反复跑 `xargs kill` 时每轮都能再杀几种；终端里直接敲的循环 `kill`，父进程是 `herdr server`，所有窗格都成了自己人 |
-| 2026-12-23 | 太大的正则不编译 | 普通用户的一条命令就能让 root 服务吃掉几十 GB 内存 |
+| 2026-12-23 | 太大的正则不编译，比对有时限 | 普通用户的一条命令就能让 root 服务吃掉几十 GB 内存，或者占住线程 |
+| 2026-12-23 | 启动链穿过 `sudo` | 在终端里它给命令另开会话，循环 `sudo kill` 否则一个都拦不住（实测 40 个全死） |
+| 2026-12-23 | 日志用 FrameworkToolbox 的宏写进系统日志 | 全局规则；大小由系统管，普通用户灌不满磁盘 |
 | 2026-12-23 | 规则的数字写 0 表示关掉 | 按字面比较会变成拒绝一切 |

@@ -42,7 +42,7 @@ pkill -f '……'
 
 ## 改数字
 
-配置在 `/Library/Application Support/MassKillGuard/Configuration.json`，改完立即生效，写错了就用默认值，直到改对为止。`programLimit`、`agentSessionLimit` 写 0 表示关掉那条规则。缺的项也用默认值：
+配置在 `/Library/Application Support/MassKillGuard/Configuration.json`，改完立即生效，写错了就用默认值，直到改对为止，`mass-kill-guard status` 会说明哪里不对。`programLimit`、`agentSessionLimit` 写 0 表示关掉那条规则。缺的项也用默认值：
 
 ```json
 {
@@ -61,4 +61,4 @@ pkill -f '……'
 
 - 只杀错一个进程。
 - 故意绕过的：每隔一秒多杀一个，或者分散到许多不相干的来源。
-- 服务没在运行、卡住或算不出来的时候，一律放行。算不出来的记在 `/Library/Logs/MassKillGuard/daemon.log`。`mass-kill-guard status` 看它在不在。
+- 服务没在运行、卡住或算不出来的时候，一律放行。算不出来的会记进系统日志：`log show --last 1d --predicate 'subsystem == "local.mass-kill-guard"'`。`mass-kill-guard status` 看它在不在。
