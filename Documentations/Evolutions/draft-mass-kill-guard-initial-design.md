@@ -103,8 +103,8 @@
 | `MassKillGuardCore/ProcessSnapshot.swift` · `ProcessSnapshot`、`RunningProcess` | 新增 | 一次读出全部进程：身份、父进程、用户、命令行、启动时间 | 匹配与归属都要用 | 2 |
 | `MassKillGuardCore/ProcessSelection.swift` · `ProcessSelection` | 新增 | 照 `pkill`、`killall` 的规则选出进程 | 不能再运行 `pgrep` | 2 |
 | `MassKillGuardCore/KillPolicy.swift` · `KillPolicy`、`Verdict`、`KillTarget`、`ProgramIdentity`、`AgentSession` | 新增 | 把进程归成一种程序或一个 agent 会话，从命中名单得出放行或拒绝，附原因 | 判断标准是几种程序；两层共用一套规则 | 3 |
-| `MassKillGuardCore/ExpressionSize.swift` · `ExpressionSize` | 新增 | 估算正则展开后有多大，太大就不编译 | 任何人都能给 `pkill` 传正则，嵌套重复能吃掉几十 GB 内存 | 2 |
-| `MassKillGuardCore/KillPlan.swift` · `KillPlan`、`Family` | 新增 | 一条命令实际会结束谁，去掉自己人和杀不掉的 | 判断前先算清楚 | 3 |
+| `mass-kill-guard/Evaluation.swift` · `EvaluationWorker`、`Evaluate` | 新增 | 在单独的子进程里比对，没有权限、有时间和内存上限 | 匹配词谁都能写，一条短正则就能吃掉几十 GB 或算上几小时 | 4 |
+| `MassKillGuardCore/KillPlan.swift` · `KillPlan` | 新增 | 一条命令实际会结束谁，去掉自己人和杀不掉的 | 判断前先算清楚 | 3 |
 | `MassKillGuardCore/CommandLineReader.swift`、`OptionScanner.swift`、`SignalName.swift`、`DeadlySignal.swift` | 新增 | 读进程的参数与环境、照 `getopt` 读选项、信号名、会结束进程的信号与系统服务 | 匹配与解析的零件 | 1、2、5 |
 | `MassKillGuardCore/KillWindow.swift` · `KillWindow` | 新增 | 按来源记最近 1 秒的目标 | 信号一个一个来，要攒着看 | 5 |
 | `mass-kill-guard/Check.swift`、`Daemon.swift`、`ControlCommands.swift`、`GuardPaths.swift` | 新增 | `daemon`、`check`、`status`、`log`、`allow`、`enforce`、`observe`，以及文件放在哪 | 用户和 `launchd` 的入口 | 2、4、6 |
@@ -129,13 +129,14 @@ MassKillGuard
 + mass-kill-guard                 one executable: daemon and commands
 +   LaunchGuard                   authorize exec: pkill, killall
 +   SignalGuard                   authorize signal: everything else
++   Evaluation                    a worker without rights compares the names
 +   UserNotifier, EventLog, Pass, GuardConfiguration
       |
       v
 + MassKillGuardCore               pure logic, no root needed
 +   KillCommand -> ProcessSelection -> Verdict
 +   KillWindow  -------------------> Verdict
-+   KillPlan, KillPolicy, ProcessSnapshot, ExpressionSize
++   KillPlan, KillPolicy, ProcessSnapshot
       |                                 |
       v                                 v
   swift-proc                      swift-endpoint-security (used by the executable)
@@ -149,8 +150,8 @@ MassKillGuard
 pkill / killall starts                        any process sends a deadly signal
   -> LaunchGuard                                -> SignalGuard
        parse arguments                               sender is a system service? -> allow
-       snapshot all processes (~30 ms)               target is the sender's own?  -> allow
-       select like the tool does                     KillWindow of everyone in its lineage
+       worker: snapshot, give up rights              target is the sender's own?  -> allow
+       worker: select like the tool                  KillWindow of everyone in its lineage
        -> KillPolicy.verdict  <--- same rules --->   -> KillPolicy.verdict
             |- allow -> it runs                           |- allow -> delivered
             `- deny  -> "Killed: 9", nobody dies          `- deny  -> EPERM, target survives
@@ -182,8 +183,8 @@ public struct KillCommand: Equatable, Sendable {
 }
 
 public struct ProcessSelection: Equatable, Sendable {
-    /// The processes the tool would signal, computed like the tool does it. `nil` when a pattern is
-    /// invalid or too large to try.
+    /// The processes the tool would signal, computed like the tool does it. `nil` when the tool would
+    /// give up because of an invalid pattern.
     public func processes(in snapshot: ProcessSnapshot, pickedBy command: ProcessIdentifier) -> [RunningProcess]?
 }
 
@@ -249,9 +250,9 @@ public struct KillWindow: Sendable {
 ```
 
 - **解析**：自己写一个与 BSD `getopt` 行为相同的循环，不用 `getopt` 本身，它有全局状态。信号选项先摘出来：`pkill` 只看第一个参数，`killall` 看全部参数。`killall` 的 `-l`、`-s`、`-d`，两者的 `-I`（逐个询问），以及参数不合法时，都不会成批杀进程，返回 `nil`。
-- **匹配**：用 `regcomp` / `regexec`，与原工具用同一套正则实现，`REG_EXTENDED`，`-i` 加 `REG_ICASE`。匹配词谁都能写，守卫却以 root 运行，所以有三道限制：全部匹配词展开后的总大小超过 1000 就不试；一次只编译一个；比对超过 3 秒就放弃。实测 `((((a{255}){255}){255}){255})` 20 秒吃掉 41 GB 内存，`((a?){50}){40}` 要 5 秒——含可省略部分的，耗时按大小的平方增长。
+- **匹配**：用 `regcomp` / `regexec`，与原工具用同一套正则实现，`REG_EXTENDED`，`-i` 加 `REG_ICASE`。在单独的子进程里做：它先读完进程表，再降成 `nobody`，超过 3 秒或 256 MB 就被杀掉，当成算不出来。匹配词谁都能写，守卫却以 root 运行，而系统的正则库一旦开始就停不下来：实测 `((((a{255}){255}){255}){255})` 20 秒吃掉 41 GB 内存，`((a?){50}){9}b` 对 1 MB 的命令行要算几分钟。
 - **agent 会话**：`argv[0]` 的最后一段在名单里就是 agent 进程；会话用环境变量 `HERDR_PANE_ID` 区分，没有就用进程号。
-- **算不出来**（正则不合法或太大、进程表读取失败）：放行，写进系统日志（`subsystem` 为 `local.mass-kill-guard`）。正则不合法时 `pkill` 自己会报错退出；`killall -m` 不会，它改成按字面名匹配，本工具照做。
+- **算不出来**（正则不合法、比对太慢或太占内存、进程表读取失败）：放行，写进系统日志（`subsystem` 为 `local.mass-kill-guard`）。正则不合法时 `pkill` 自己会报错退出；`killall -m` 不会，它从碰到那个词起改成按字面名匹配，本工具照做。
 
 ### 后台服务
 
@@ -298,7 +299,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 ### 用户可见变化
 
 - 一次杀进程涉及 5 种以上程序时会被拒绝，并弹通知。原来有意这样做的，先运行 `sudo mass-kill-guard allow`。
-- 平时的 `pkill -x 某个app`、`killall Dock`、清理编译进程不变，`pkill` 每次多几十毫秒。
+- 平时的 `pkill -x 某个app`、`killall Dock`、清理编译进程不变，`pkill` 每次多约 60 毫秒。
 
 ### 可发现性
 
@@ -327,32 +328,32 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
    - 依赖：无
    - 行为：匹配词之后的选项当成匹配词；`-9`、`-TERM`、`-SIGTERM` 都认得；合写的选项（`-fn`）与带值的选项（`-uroot`、`-u root`）结果相同；`killall` 的 `-l`、`-s`、`-d` 与两者的 `-I` 不算杀进程，`pkill -l` 算
    - 验收：`swift test` → 退出码 0；事故那条命令解析出 4 个匹配词、没有用户条件
-   - 证据：`swift test`（虚拟机里）退出码 0，37 项通过；`accident` 一项核对那条命令解析出 4 个匹配词、没有用户条件
+   - 证据：`swift test`（虚拟机里）退出码 0，63 项通过；`accident` 一项核对那条命令解析出 4 个匹配词、没有用户条件
 2. **进程快照、匹配与 `check` 命令** —— `ProcessSnapshot`、`ProcessSelection`、`check`
    - 依赖：步骤 1
-   - 行为：结果与系统的 `pgrep`、`killall -s` 一致，包括排除自己和祖先、`-f`、`-x`、`-v`、`-v -n`、`-v -o`、`-v -F`、`-P`、`-g`、`-u`、`-t`，以及重复写的条件；单独的 `-n`、`-o` 只选一个，选中 `herdr server` 时照样拦；程序被升级替换后仍在运行的进程照样算；展开后过大的正则不编译；读不到命令行的进程按进程名比
+   - 行为：结果与系统的 `pgrep`、`killall -s` 一致，包括排除自己和祖先、`-f`、`-x`、`-v`、`-v -n`、`-v -o`、`-v -F`、`-P`、`-g`、`-u`、`-t`，以及重复写的条件；单独的 `-n`、`-o` 只选一个，选中 `herdr server` 时照样拦；程序被升级替换后仍在运行的进程照样算；读不到命令行的进程按进程名比
    - 验收：虚拟机里用 60 组参数分别跑 `mass-kill-guard check --list` 与 `pgrep` / `killall -s` → 名单逐个相同（允许两次之间新起或退出的进程不同）
-   - 证据：`PASS check lists what pgrep and killall list`：65 组命令行逐个相同
+   - 证据：`PASS check lists what pgrep and killall list`：80 组命令行逐个相同
 3. **判断规则** —— `ProgramIdentity`、`AgentSession`、`KillPolicy`、`Verdict`
    - 依赖：步骤 2
    - 行为：同一个 app 的辅助进程只算一种；100 个 `swift-frontend` 放行；5 种程序拒绝、4 种放行；两个 agent 会话拒绝、一个放行；`herdr` 一个就拒绝；同一会话里启动链上任何进程的后代都不算，终端里别的窗格算；没权限杀的不算
    - 验收：`swift test` → 退出码 0，每条行为一项
-   - 证据：单元测试「What is too much」「What a command would do」8 项通过
+   - 证据：单元测试「What is too much」「What a command would do」「Services of the system」全部通过
 4. **后台服务与启动层** —— `daemon`、`LaunchGuard`、`GuardConfiguration`、检查程序与脚本
    - 依赖：步骤 3
-   - 行为：超标的 `pkill`、`killall` 不让启动，一个目标都不死；不超标的照常；其他程序的启动不变慢；服务崩溃后被 `launchd` 拉起，期间一切放行
+   - 行为：超标的 `pkill`、`killall` 不让启动，一个目标都不死；不超标的照常；其他程序的启动不变慢；有人用极慢或极占内存的正则时，别的程序照常启动；服务崩溃后被 `launchd` 拉起，期间一切放行
    - 验收：虚拟机检查 → 起 6 种程序共 60 个目标，`pkill -f` 命中全部时以 137 结束、60 个都在；只命中一种时 40 个全部结束；连续启动 500 次 `/usr/bin/true` 的平均耗时，装前装后相差不到 10%
-   - 证据：`PASS a pkill that hits six programs does not start, and nobody ends`：60 个都在；一种程序 40 个全部结束；启动 `/usr/bin/true` 平均 866 微秒对 855 微秒；杀掉守卫后一切放行
+   - 证据：`PASS a pkill that hits six programs does not start, and nobody ends`：60 个都在；一种程序 40 个全部结束；启动 `/usr/bin/true` 装前平均 1165 微秒、装后 1147 微秒；4 条恶意正则同时跑时照常工作；杀掉守卫后一切放行
 
 C1. **检查点：事故重演** —— 依赖：步骤 4
    - 验收：在 26.6.2 虚拟机的登录会话里原样执行 `pkill -f 'cat' -u vm -n` → 命令以 137 结束，桌面、Finder 与终端都还在，前后两次进程清单里少掉的只有这条命令自己
-   - 证据：`PASS the command of the accident ends nothing`：原本会结束 40 个进程、31 种程序，前后清单一个都没少
+   - 证据：`PASS the command of the accident ends nothing`：原本会结束 52 个进程、39 种程序，Finder、程序坞和其他 app 都还在
 
 5. **信号层** —— `SignalGuard`、`KillWindow`
    - 依赖：步骤 4
    - 行为：shell 内建 `kill`、`/bin/kill`、`xargs`、Perl 的循环都停在第 5 种程序；`kill -1` 一个都不死；脚本清掉自己起的 8 种工具放行；注销与关机不受影响；只记录的模式下全部放行但有日志
    - 验收：虚拟机检查 → 每种杀法一项，前 4 种程序结束、其余全部活着；虚拟机注销一次、重启一次，日志里没有拦下任何东西
-   - 证据：shell 内建 `kill`、`/bin/kill`、`xargs`、8 个并行的 `xargs`、Perl 各剩 36 个，`kill -1` 剩 40 个；脚本清掉自己起的 8 种工具放行；打开信号层后重启虚拟机，没有拦任何东西
+   - 证据：shell 内建 `kill`、`/bin/kill`、`xargs`、8 个并行的 `xargs`、Perl、Tcl、Ruby、循环 `sudo kill` 各剩 36 个，`kill -1` 剩 40 个；脚本清掉自己起的 8 种工具放行；打开信号层后注销、重启虚拟机各一次，没有拦任何东西
 6. **通知、日志与放行** —— `UserNotifier`、`EventLog`、`Pass`、`status`、`log`、`allow`、`enforce`、`observe`
    - 依赖：步骤 5
    - 行为：拦下时弹一次通知，10 秒内同一来源不重复；命令行里的引号与反斜杠原样显示；没有登录用户时只写日志；放行 60 秒内有效、只用一次；普通用户不能放行
@@ -370,7 +371,23 @@ C2. **检查点：装到 Ultra 上** —— 依赖：步骤 7
 
 ## 实测结果
 
-实现后填写。
+最后一次验证（两台虚拟机，最新代码）：
+
+| 虚拟机 | 真实检查 | 单元测试 | 安装检查 |
+|---|---|---|---|
+| macOS 26.6.2 | 26 项通过，含事故重演 | 63 项通过 | 11 项通过，含注销与重启 |
+| macOS 27.2 | 没有跑，用户开着这台，不在上面成片杀进程 | 63 项通过 | 8 项通过，没有重启 |
+
+代价：
+
+| 项目 | 没装 | 装了 |
+|---|---|---|
+| 启动一个程序 | 1165 微秒 | 1147 微秒 |
+| 运行一次 `pkill`（480 个进程） | 18 毫秒 | 约 80 毫秒 |
+| 守卫自己占的内存 | — | 9 MB |
+
+- **恶意正则**：4 条同时跑（两条吃内存、一条骗过估算、一条算几分钟），期间启动 10 个从没启动过的程序共不到 8 秒，守卫内存不超过 200 MB，之后照常拦。
+- **没做的**：通知的文字没有人看过，只从系统日志确认弹出过一次；在真机上的误拦情况要装了才知道。
 
 ## 后续项
 
@@ -392,7 +409,8 @@ C2. **检查点：装到 Ultra 上** —— 依赖：步骤 7
 | 2026-12-23 | 临时签名，不用 Developer ID | 实测没有描述文件的 Developer ID 签名会被系统拒绝；两台 Mac 都关了 SIP |
 | 2026-12-23 | 用户批准，开始实现 | 在当前会话里逐步做，只提交到本地仓库；步骤前后相依，不并行 |
 | 2026-12-23 | 来源与自己人都按同一会话里的整条启动链算，否掉「只算到父进程」 | 只算父进程两头都错：脚本反复跑 `xargs kill` 时每轮都能再杀几种；终端里直接敲的循环 `kill`，父进程是 `herdr server`，所有窗格都成了自己人 |
-| 2026-12-23 | 太大的正则不编译，比对有时限 | 普通用户的一条命令就能让 root 服务吃掉几十 GB 内存，或者占住线程 |
+| 2026-12-23 | 比对放进受限的子进程，否掉「先估算正则大小」 | 普通用户的一条命令就能让 root 服务吃掉几十 GB 内存或占住线程；估算试过两版，审查都找得到绕过的写法 |
 | 2026-12-23 | 启动链穿过 `sudo` | 在终端里它给命令另开会话，循环 `sudo kill` 否则一个都拦不住（实测 40 个全死） |
 | 2026-12-23 | 日志用 FrameworkToolbox 的宏写进系统日志 | 全局规则；大小由系统管，普通用户灌不满磁盘 |
 | 2026-12-23 | 规则的数字写 0 表示关掉 | 按字面比较会变成拒绝一切 |
+| 2026-12-23 | 实现完成，待用户看过后收尾 | 7 步与事故重演都已验证；装到 Ultra 上由用户自己运行安装命令。配套文档为使用指南、实现说明、已裁决的审查发现；没有需要登记的新术语 |

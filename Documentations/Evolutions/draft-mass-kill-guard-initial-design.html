@@ -180,7 +180,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
   <h1><span class="proposal-number">Draft</span> 防大批量杀进程的后台工具：初始设计</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-23</dd></div>
     <div><dt>项目类型</dt><dd>App（命令行与后台服务）</dd></div>
     <div><dt>原文</dt><dd><code>draft-mass-kill-guard-initial-design.md</code></dd></div>
@@ -215,9 +215,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="decide">
   <h2>要你定</h2>
   <div class="callout">
-    <p class="callout-title">已批准。实现时照这三条做</p>
+    <p class="callout-title">已实现，等你安装和试用</p>
     <ol>
-      <li>启动层（<code>pkill</code>、<code>killall</code>）装上就拦；信号层先只记录几天，确认没有误伤再由你打开。</li>
+      <li>启动层（<code>pkill</code>、<code>killall</code>）装上就拦；信号层先只记录几天，确认没有误伤后运行 <code>sudo mass-kill-guard enforce</code> 打开。</li>
       <li>放行要管理员密码，所以 agent 不能自己放行。</li>
       <li>出毛病时一律放行，宁可漏拦一次。</li>
     </ol>
@@ -229,7 +229,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <ul class="legend"><li><i class="swatch swatch-added"></i>新增</li><li><i class="swatch swatch-kept"></i>不变</li></ul>
   <div class="figure"><svg viewBox="0 0 1000 430" role="img" aria-label="Modules">
 <rect class="group" x="10" y="10" width="980" height="162" rx="10"/><text class="group-label" x="22" y="30">mass-kill-guard (daemon and commands)</text>
-<rect class="box-added" x="25" y="42" width="300" height="46" rx="6"/><text x="35" y="60">LaunchGuard</text><text class="caption" x="35" y="77">authorizes the start of pkill and killall</text>
+<rect class="box-added" x="25" y="42" width="300" height="46" rx="6"/><text x="35" y="60">LaunchGuard</text><text class="caption" x="35" y="77">decides about pkill and killall, asks the worker</text>
 <rect class="box-added" x="345" y="42" width="300" height="46" rx="6"/><text x="355" y="60">SignalGuard</text><text class="caption" x="355" y="77">authorizes every deadly signal</text>
 <rect class="box-added" x="665" y="42" width="310" height="46" rx="6"/><text x="675" y="60">Pass</text><text class="caption" x="675" y="77">lets one mass kill through, root only</text>
 <rect class="box-added" x="25" y="106" width="300" height="46" rx="6"/><text x="35" y="124">UserNotifier</text><text class="caption" x="35" y="141">system notification for the login user</text>
@@ -249,11 +249,11 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <rect class="box-kept" x="25" y="10" width="440" height="46" rx="6"/><text x="35" y="28">pkill or killall starts</text><text class="caption" x="35" y="45">the launch waits for the answer</text>
 <rect class="box-kept" x="535" y="10" width="440" height="46" rx="6"/><text x="545" y="28">Any process sends a deadly signal</text><text class="caption" x="545" y="45">kill, loops, Python, kill -1</text>
 <path class="arrow" d="M 245 56 L 245 84"/><path class="arrow" d="M 755 56 L 755 84"/>
-<rect class="box-added" x="25" y="86" width="440" height="46" rx="6"/><text x="35" y="104">Parse arguments, snapshot processes</text><text class="caption" x="35" y="121">about 30 ms</text>
-<rect class="box-added" x="535" y="86" width="440" height="46" rx="6"/><text x="545" y="104">Skip what never counts</text><text class="caption" x="545" y="121">system services, the sender's own children</text>
+<rect class="box-added" x="25" y="86" width="440" height="46" rx="6"/><text x="35" y="104">Parse arguments, start a worker</text><text class="caption" x="35" y="121">no rights, 3 seconds, 256 MB at most</text>
+<rect class="box-added" x="535" y="86" width="440" height="46" rx="6"/><text x="545" y="104">Skip what never counts</text><text class="caption" x="545" y="121">system services, what the session has started</text>
 <path class="arrow" d="M 245 132 L 245 160"/><path class="arrow" d="M 755 132 L 755 160"/>
 <rect class="box-added" x="25" y="162" width="440" height="46" rx="6"/><text x="35" y="180">Select like the tool does</text><text class="caption" x="35" y="197">the complete list of targets</text>
-<rect class="box-added" x="535" y="162" width="440" height="46" rx="6"/><text x="545" y="180">Add to the window of the source</text><text class="caption" x="545" y="197">the sender, and its parent</text>
+<rect class="box-added" x="535" y="162" width="440" height="46" rx="6"/><text x="545" y="180">Add to the window of the source</text><text class="caption" x="545" y="197">everyone who led to it in its session</text>
 <path class="arrow" d="M 245 208 L 400 246"/><path class="arrow" d="M 755 208 L 600 246"/>
 <rect class="box-added" x="280" y="248" width="440" height="60" rx="6"/><text x="290" y="268">KillPolicy.verdict</text><text class="caption" x="290" y="285">5 programs, 2 agent sessions, or herdr itself</text><text class="caption" x="290" y="300">a valid Pass turns one denial into approval</text>
 <path class="arrow" d="M 400 308 L 245 350"/><path class="arrow" d="M 600 308 L 755 350"/>
@@ -284,20 +284,20 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <p>同一种程序杀多少个都放行。</p>
 <p><strong>哪些不算进去。</strong></p>
 <ul>
-<li>自己人：发送者的后代，以及发送者父进程的后代。编译脚本超时后清掉自己起的一串工具、模拟器关机、herdr 关掉一个窗格，都属于这种。</li>
-<li>反正杀不掉的：发送者没有权限结束的进程。</li>
-<li>系统自己的服务发的信号：<code>/System</code>、<code>/usr/libexec</code>、<code>/usr/sbin</code>、<code>/sbin</code> 下的系统程序。注销、关机、重启不受影响。</li>
+<li>自己人：发送者在同一个会话（session）里的启动链上，任何一个进程的后代——从 <code>kill</code>、<code>xargs</code>、脚本一直到终端里的 shell。编译脚本超时后清掉自己起的一串工具、模拟器关机、herdr 关掉一个窗格，都属于这种。到会话为止，是因为终端里每个 shell 自成一个会话，再往上是终端或 <code>herdr server</code>，底下挂着所有别的窗格，那些不是自己人。唯一的例外是 <code>sudo</code>：它在终端里会给命令另开一个会话，链条从它这里穿过去。</li>
+<li>反正杀不掉的：发送者没有权限结束的进程，以及谁都杀不掉的 <code>launchd</code>。</li>
+<li>系统自己的服务发的信号：<code>/usr/libexec</code>、<code>/usr/sbin</code>、<code>/sbin</code>、<code>/System/Library/CoreServices</code>、<code>/System/Library/PrivateFrameworks</code> 下的系统程序。注销、关机、重启不受影响。<code>/System</code> 的其他地方不算：Tcl、Ruby、JavaScript 的解释器和「终端」都在那里，它们听人指挥。</li>
 </ul>
-<p><strong>来源怎么算。</strong> 发送信号的进程和它的父进程各记一份，任一份超标就拦。父进程是 <code>launchd</code> 或系统服务时不记父进程那份。</p>
+<p><strong>来源怎么算。</strong> 启动链上的每个进程各记一份，任一份超标就拦：脚本里反复跑 <code>pgrep … | xargs kill</code>，每轮的 <code>kill</code> 和 <code>xargs</code> 都是新进程，只有脚本是同一个。<code>launchd</code> 与系统服务不记。</p>
 <p><strong>拦下之后。</strong></p>
 <ul>
 <li>立刻拒绝。<code>pkill</code> 被启动层拦下时，终端里只显示 <code>Killed: 9</code>；被信号层拦下时，<code>kill</code> 报 <code>Operation not permitted</code>。</li>
 <li>弹系统通知：哪条命令、会杀掉几种程序几个进程、来自哪个 herdr 窗格或哪个目录，以及怎么放行。同一来源 10 秒内只弹一次。</li>
 <li>写一行日志，含完整命令行、命中名单与来源的进程链。</li>
 </ul>
-<p><strong>确实要杀。</strong> 运行 <code>sudo mass-kill-guard allow</code>，60 秒内下一次大批量杀进程放行，用过即失效。要管理员密码，所以 agent 不能自己放行。</p>
+<p><strong>确实要杀。</strong> 运行 <code>sudo mass-kill-guard allow</code>，60 秒内下一次大批量杀进程放行，用过即失效；放行的命令发出的信号，信号层也一路放过。要管理员密码，所以 agent 不能自己放行。</p>
 <p><strong>先看后拦。</strong> 启动层装上就生效，它算得准。信号层先只记录、不拒绝，用几天日志确认没有误伤，再运行 <code>sudo mass-kill-guard enforce</code> 打开。</p>
-<p><strong>出毛病时放行。</strong> 算不出来、超时、程序崩溃，一律放行；后台服务由 <code>launchd</code> 自动拉起。宁可漏拦一次，不能让整台机器的命令都跑不了。</p>
+<p><strong>出毛病时放行。</strong> 算不出来、超时、程序崩溃，一律放行，算不出来的写进系统日志；后台服务由 <code>launchd</code> 自动拉起。宁可漏拦一次，不能让整台机器的命令都跑不了。</p>
 <h3>非目标</h3>
 <ul>
 <li>不拦单个进程的误杀：分不清是不是有意的。</li>
@@ -313,25 +313,27 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h2>改动地图</h2>
 <p>全部是新增，新仓库 <code>Personal/CLI/MassKillGuard</code>。</p>
 <div class="table-wrap"><table><thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead><tbody>
-<tr><td><code>Package.swift</code></td><td>新增</td><td>逻辑库、可执行文件、检查程序、测试；依赖 swift-endpoint-security（本地路径）、swift-proc、swift-argument-parser</td><td>包骨架</td><td>1</td></tr>
+<tr><td><code>Package.swift</code></td><td>新增</td><td>逻辑库、可执行文件、检查程序、测试；依赖 swift-endpoint-security（本地路径）、swift-proc、swift-argument-parser、FrameworkToolbox</td><td>包骨架</td><td>1</td></tr>
 <tr><td><code>MassKillGuardCore/KillCommand.swift</code> · <code>KillCommand</code></td><td>新增</td><td>解析 <code>pkill</code>、<code>killall</code> 的参数</td><td>启动层要知道它想杀谁</td><td>1</td></tr>
 <tr><td><code>MassKillGuardCore/ProcessSnapshot.swift</code> · <code>ProcessSnapshot</code>、<code>RunningProcess</code></td><td>新增</td><td>一次读出全部进程：身份、父进程、用户、命令行、启动时间</td><td>匹配与归属都要用</td><td>2</td></tr>
 <tr><td><code>MassKillGuardCore/ProcessSelection.swift</code> · <code>ProcessSelection</code></td><td>新增</td><td>照 <code>pkill</code>、<code>killall</code> 的规则选出进程</td><td>不能再运行 <code>pgrep</code></td><td>2</td></tr>
-<tr><td><code>MassKillGuardCore/ProgramIdentity.swift</code> · <code>ProgramIdentity</code></td><td>新增</td><td>把进程归成一种程序：<code>.app</code> 或可执行文件</td><td>判断标准是几种程序</td><td>3</td></tr>
-<tr><td><code>MassKillGuardCore/AgentSession.swift</code> · <code>AgentSession</code></td><td>新增</td><td>认出 agent 进程与它的会话</td><td>一次杀掉多个会话也要拦</td><td>3</td></tr>
-<tr><td><code>MassKillGuardCore/Verdict.swift</code> · <code>Verdict</code>、<code>KillPolicy</code></td><td>新增</td><td>从命中名单得出放行或拒绝，附原因</td><td>两层共用一套规则</td><td>3</td></tr>
+<tr><td><code>MassKillGuardCore/KillPolicy.swift</code> · <code>KillPolicy</code>、<code>Verdict</code>、<code>KillTarget</code>、<code>ProgramIdentity</code>、<code>AgentSession</code></td><td>新增</td><td>把进程归成一种程序或一个 agent 会话，从命中名单得出放行或拒绝，附原因</td><td>判断标准是几种程序；两层共用一套规则</td><td>3</td></tr>
+<tr><td><code>mass-kill-guard/Evaluation.swift</code> · <code>EvaluationWorker</code>、<code>Evaluate</code></td><td>新增</td><td>在单独的子进程里比对，没有权限、有时间和内存上限</td><td>匹配词谁都能写，一条短正则就能吃掉几十 GB 或算上几小时</td><td>4</td></tr>
+<tr><td><code>MassKillGuardCore/KillPlan.swift</code> · <code>KillPlan</code></td><td>新增</td><td>一条命令实际会结束谁，去掉自己人和杀不掉的</td><td>判断前先算清楚</td><td>3</td></tr>
+<tr><td><code>MassKillGuardCore/CommandLineReader.swift</code>、<code>OptionScanner.swift</code>、<code>SignalName.swift</code>、<code>DeadlySignal.swift</code></td><td>新增</td><td>读进程的参数与环境、照 <code>getopt</code> 读选项、信号名、会结束进程的信号与系统服务</td><td>匹配与解析的零件</td><td>1、2、5</td></tr>
 <tr><td><code>MassKillGuardCore/KillWindow.swift</code> · <code>KillWindow</code></td><td>新增</td><td>按来源记最近 1 秒的目标</td><td>信号一个一个来，要攒着看</td><td>5</td></tr>
-<tr><td><code>mass-kill-guard/Commands/*.swift</code></td><td>新增</td><td><code>daemon</code>、<code>check</code>、<code>status</code>、<code>log</code>、<code>allow</code>、<code>enforce</code>、<code>observe</code></td><td>用户和 <code>launchd</code> 的入口</td><td>2、4、6</td></tr>
+<tr><td><code>mass-kill-guard/Check.swift</code>、<code>Daemon.swift</code>、<code>ControlCommands.swift</code>、<code>GuardPaths.swift</code></td><td>新增</td><td><code>daemon</code>、<code>check</code>、<code>status</code>、<code>log</code>、<code>allow</code>、<code>enforce</code>、<code>observe</code>，以及文件放在哪</td><td>用户和 <code>launchd</code> 的入口</td><td>2、4、6</td></tr>
 <tr><td><code>mass-kill-guard/LaunchGuard.swift</code> · <code>LaunchGuard</code></td><td>新增</td><td>授权 <code>exec</code>，对 <code>pkill</code>、<code>killall</code> 下结论</td><td>启动层</td><td>4</td></tr>
+<tr><td><code>mass-kill-guard/GuardContext.swift</code> · <code>GuardContext</code></td><td>新增</td><td>两层共用的状态：配置、时间窗、放行、日志与通知</td><td>放行要从启动层带到信号层</td><td>4</td></tr>
 <tr><td><code>mass-kill-guard/SignalGuard.swift</code> · <code>SignalGuard</code></td><td>新增</td><td>授权 <code>signal</code>，经 <code>KillWindow</code> 下结论</td><td>信号层</td><td>5</td></tr>
 <tr><td><code>mass-kill-guard/UserNotifier.swift</code> · <code>UserNotifier</code></td><td>新增</td><td>以登录用户的身份弹通知</td><td>被拒的命令自己说不出原因</td><td>6</td></tr>
 <tr><td><code>mass-kill-guard/EventLog.swift</code> · <code>EventLog</code></td><td>新增</td><td>每次拦下或会拦下时写一行 JSON</td><td>事后能查，也用来判断有没有误伤</td><td>6</td></tr>
 <tr><td><code>mass-kill-guard/Pass.swift</code> · <code>Pass</code></td><td>新增</td><td>读写临时放行</td><td>确实要杀时有路可走</td><td>6</td></tr>
 <tr><td><code>mass-kill-guard/GuardConfiguration.swift</code> · <code>GuardConfiguration</code></td><td>新增</td><td>种类上限、时间窗、会话上限、信号层开关</td><td>数字要能调</td><td>4</td></tr>
 <tr><td><code>install.sh</code>、<code>local.mass-kill-guard.plist</code></td><td>新增</td><td>编译、临时签名、装进 root 才能改的目录、注册后台服务、卸载</td><td>装起来一条命令</td><td>7</td></tr>
-<tr><td><code>mass-kill-guard-checks/</code>、<code>Scripts/run-virtual-machine-checks.zsh</code></td><td>新增</td><td>在虚拟机里真的杀一遍，核对谁死谁活</td><td>测试进程拿不到权限</td><td>4 起每步补</td></tr>
-<tr><td><code>Tests/MassKillGuardCoreTests/</code></td><td>新增</td><td>解析、匹配、判断、时间窗的单元测试</td><td>每步的行为清单</td><td>1 起</td></tr>
-<tr><td><code>README.md</code>、<code>Documentations/Guides/UsingMassKillGuard.md</code>、<code>Documentations/Internal/MassKillGuardImplementation.md</code></td><td>新增</td><td>自述、使用指南、实现说明</td><td>有看不出来的契约：何时拦、怎么放行、出错时放行</td><td>7</td></tr>
+<tr><td><code>mass-kill-guard-checks/</code>、<code>Scripts/run-virtual-machine-checks.zsh</code>、<code>Scripts/check-installation.zsh</code></td><td>新增</td><td>在虚拟机里真的杀一遍，核对谁死谁活</td><td>测试进程拿不到权限</td><td>4 起每步补</td></tr>
+<tr><td><code>Tests/MassKillGuardCoreTests/</code>、<code>Tests/MassKillGuardTests/</code>、<code>Tests/TestingSupport/</code></td><td>新增</td><td>解析、匹配、判断、时间窗，以及配置、日志、放行文件的单元测试</td><td>每步的行为清单</td><td>1 起</td></tr>
+<tr><td><code>README.md</code>、<code>Documentations/Guides/UsingMassKillGuard.md</code>、<code>Documentations/Internal/MassKillGuardImplementation.md</code>、<code>Documentations/Internal/SettledReviewFindings.md</code></td><td>新增</td><td>自述、使用指南、实现说明、已裁决的审查发现</td><td>有看不出来的契约：何时拦、怎么放行、出错时放行</td><td>7</td></tr>
 </tbody></table></div>
 </section>
 
@@ -343,30 +345,44 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <span class="token-keyword">public</span> <span class="token-keyword">struct</span> KillCommand: Equatable, Sendable {
     <span class="token-keyword">public</span> <span class="token-keyword">enum</span> Tool: String, Sendable { <span class="token-keyword">case</span> pkill, killall }
 
-    <span class="token-comment">/// Returns `nil` when the tool would end nobody: it only lists, asks first, or rejects its arguments.</span>
+    <span class="token-comment">/// Returns `nil` when the tool would not end several processes at once: it rejects its arguments,</span>
+    <span class="token-comment">/// only lists, asks before each process, or can only pick one.</span>
     <span class="token-keyword">public</span> <span class="token-keyword">init</span>?(tool: Tool, arguments: [String])
 
     <span class="token-keyword">public</span> <span class="token-keyword">var</span> signalNumber: Int32
     <span class="token-keyword">public</span> <span class="token-keyword">var</span> selection: ProcessSelection
+    <span class="token-comment">/// Operands that look like options. The tool searches for them.</span>
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> misplacedOptions: [String]
 }
 
 <span class="token-keyword">public</span> <span class="token-keyword">struct</span> ProcessSelection: Equatable, Sendable {
-    <span class="token-comment">/// The processes the tool would signal, computed like the tool does it.</span>
-    <span class="token-keyword">public</span> <span class="token-keyword">func</span> processes(in snapshot: ProcessSnapshot, startedAs command: RunningProcess) -&gt; [RunningProcess]
+    <span class="token-comment">/// The processes the tool would signal, computed like the tool does it. `nil` when the tool would</span>
+    <span class="token-comment">/// give up because of an invalid pattern.</span>
+    <span class="token-keyword">public</span> <span class="token-keyword">func</span> processes(in snapshot: ProcessSnapshot, pickedBy command: ProcessIdentifier) -&gt; [RunningProcess]?
+}
+
+<span class="token-comment">/// What a command would really end, apart from the family of whoever runs it.</span>
+<span class="token-keyword">public</span> <span class="token-keyword">struct</span> KillPlan: Sendable {
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> targets: [KillTarget]
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> verdict: Verdict
+    <span class="token-keyword">public</span> <span class="token-keyword">init</span>?(_ command: KillCommand, runBy process: ProcessIdentifier, in snapshot: ProcessSnapshot, policy: KillPolicy)
 }
 
 <span class="token-keyword">public</span> <span class="token-keyword">struct</span> RunningProcess: Hashable, Sendable {
     <span class="token-keyword">public</span> <span class="token-keyword">var</span> identifier: ProcessIdentifier
     <span class="token-keyword">public</span> <span class="token-keyword">var</span> parentIdentifier: ProcessIdentifier
-    <span class="token-keyword">public</span> <span class="token-keyword">var</span> effectiveUserIdentifier: UserIdentifier
-    <span class="token-keyword">public</span> <span class="token-keyword">var</span> executablePath: FilePath
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> realUser, effectiveUser: UserIdentifier
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> session: pid_t
+    <span class="token-comment">/// `nil` when the program was replaced or deleted while it runs.</span>
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> executablePath: FilePath?
     <span class="token-keyword">public</span> <span class="token-keyword">var</span> arguments: [String]
-    <span class="token-keyword">public</span> <span class="token-keyword">var</span> startTime: Duration
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> herdrPane: String?
+    <span class="token-comment">// process group, real group, terminal, start time, short name</span>
 }
 
 <span class="token-keyword">public</span> <span class="token-keyword">struct</span> ProcessSnapshot: Sendable {
     <span class="token-keyword">public</span> <span class="token-keyword">static</span> <span class="token-keyword">func</span> current() <span class="token-keyword">throws</span> -&gt; ProcessSnapshot
-    <span class="token-keyword">public</span> <span class="token-keyword">func</span> isDescendant(_ process: ProcessIdentifier, of ancestor: ProcessIdentifier) -&gt; Bool
+    <span class="token-keyword">public</span> <span class="token-keyword">func</span> ancestors(of identifier: ProcessIdentifier) -&gt; [RunningProcess]
 }
 
 <span class="token-comment">/// Processes that count as one: everything in an app, or everything with one executable.</span>
@@ -375,11 +391,11 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 }
 
 <span class="token-keyword">public</span> <span class="token-keyword">struct</span> KillPolicy: Codable, Equatable, Sendable {
-    <span class="token-keyword">public</span> <span class="token-keyword">var</span> programLimit: Int            <span class="token-comment">// default 5</span>
-    <span class="token-keyword">public</span> <span class="token-keyword">var</span> agentSessionLimit: Int       <span class="token-comment">// default 2</span>
-    <span class="token-keyword">public</span> <span class="token-keyword">var</span> window: Duration             <span class="token-comment">// default 1 second</span>
-    <span class="token-keyword">public</span> <span class="token-keyword">var</span> agentProgramNames: Set&lt;String&gt;        <span class="token-comment">// claude, codex, agy</span>
-    <span class="token-keyword">public</span> <span class="token-keyword">var</span> protectedProgramNames: Set&lt;String&gt;    <span class="token-comment">// herdr</span>
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> programLimit: Int            <span class="token-comment">// default 5, 0 turns the rule off</span>
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> agentSessionLimit: Int       <span class="token-comment">// default 2, 0 turns the rule off</span>
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> windowSeconds: Double        <span class="token-comment">// default 1</span>
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> agentProgramNames: Set&lt;String&gt;    <span class="token-comment">// claude, codex, agy</span>
+    <span class="token-keyword">public</span> <span class="token-keyword">var</span> protectedCommands: [[String]]     <span class="token-comment">// herdr server</span>
 
     <span class="token-keyword">public</span> <span class="token-keyword">func</span> verdict(ending targets: <span class="token-keyword">some</span> Sequence&lt;KillTarget&gt;) -&gt; Verdict
 }
@@ -389,8 +405,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <span class="token-keyword">case</span> deny(Reason)
 
     <span class="token-keyword">public</span> <span class="token-keyword">enum</span> Reason: Equatable, Sendable {
-        <span class="token-keyword">case</span> tooManyPrograms([ProgramIdentity])
-        <span class="token-keyword">case</span> severalAgentSessions([AgentSession])
+        <span class="token-keyword">case</span> manyPrograms(Int)
+        <span class="token-keyword">case</span> severalAgentSessions(Int)
         <span class="token-keyword">case</span> protectedProgram(ProgramIdentity)
     }
 }
@@ -398,33 +414,40 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <span class="token-comment">/// The targets of each source within the window. Once a source is over the limit it stays denied until it</span>
 <span class="token-comment">/// has been quiet for a window.</span>
 <span class="token-keyword">public</span> <span class="token-keyword">struct</span> KillWindow: Sendable {
-    <span class="token-keyword">public</span> <span class="token-keyword">mutating</span> <span class="token-keyword">func</span> verdict(adding target: KillTarget, from sources: [ProcessIdentifier], at time: MachAbsoluteTime) -&gt; Verdict
+    <span class="token-keyword">public</span> <span class="token-keyword">mutating</span> <span class="token-keyword">func</span> verdict(
+        adding target: KillTarget, from sources: [ProcessIdentifier], at time: Double, policy: KillPolicy
+    ) -&gt; (verdict: Verdict, targets: [KillTarget])
+    <span class="token-comment">/// Lets everything from a source through until it is quiet.</span>
+    <span class="token-keyword">public</span> <span class="token-keyword">mutating</span> <span class="token-keyword">func</span> exempt(_ source: ProcessIdentifier, at time: Double)
 }
 </code></pre>
 <ul>
 <li><strong>解析</strong>：自己写一个与 BSD <code>getopt</code> 行为相同的循环，不用 <code>getopt</code> 本身，它有全局状态。信号选项先摘出来：<code>pkill</code> 只看第一个参数，<code>killall</code> 看全部参数。<code>killall</code> 的 <code>-l</code>、<code>-s</code>、<code>-d</code>，两者的 <code>-I</code>（逐个询问），以及参数不合法时，都不会成批杀进程，返回 <code>nil</code>。</li>
-<li><strong>匹配</strong>：用 <code>regcomp</code> / <code>regexec</code>，与原工具用同一套正则实现，<code>REG_EXTENDED</code>，<code>-i</code> 加 <code>REG_ICASE</code>。</li>
+<li><strong>匹配</strong>：用 <code>regcomp</code> / <code>regexec</code>，与原工具用同一套正则实现，<code>REG_EXTENDED</code>，<code>-i</code> 加 <code>REG_ICASE</code>。在单独的子进程里做：它先读完进程表，再降成 <code>nobody</code>，超过 3 秒或 256 MB 就被杀掉，当成算不出来。匹配词谁都能写，守卫却以 root 运行，而系统的正则库一旦开始就停不下来：实测 <code>((((a{255}){255}){255}){255})</code> 20 秒吃掉 41 GB 内存，<code>((a?){50}){9}b</code> 对 1 MB 的命令行要算几分钟。</li>
 <li><strong>agent 会话</strong>：<code>argv[0]</code> 的最后一段在名单里就是 agent 进程；会话用环境变量 <code>HERDR_PANE_ID</code> 区分，没有就用进程号。</li>
-<li><strong>算不出来</strong>（正则编译失败、进程表读取失败）：放行，写日志。原工具遇到同样的参数也会报错退出。</li>
+<li><strong>算不出来</strong>（正则不合法、比对太慢或太占内存、进程表读取失败）：放行，写进系统日志（<code>subsystem</code> 为 <code>local.mass-kill-guard</code>）。正则不合法时 <code>pkill</code> 自己会报错退出；<code>killall -m</code> 不会，它从碰到那个词起改成按字面名匹配，本工具照做。</li>
 </ul>
 <h3>后台服务</h3>
 <ul>
 <li>一个 <code>EndpointSecurityClient</code>，授权 <code>exec</code> 与 <code>signal</code>，兜底都是 <code>.allow</code>。信号事件很少，不会挤满内核队列；不订阅任何高频通知。</li>
 <li><code>exec</code>：目标不是 <code>/usr/bin/pkill</code> 或 <code>/usr/bin/killall</code> 的，答 <code>.allow(cachesResult: true)</code>，同一个文件以后不再问。<code>pgrep</code> 与 <code>pkill</code> 是同一个文件，只放行、不缓存。</li>
 <li>只管会结束进程的信号：<code>SIGHUP</code>、<code>SIGINT</code>、<code>SIGQUIT</code>、<code>SIGABRT</code>、<code>SIGKILL</code>、<code>SIGTERM</code>。</li>
-<li>通知在回答之后、单独的线程里发。它要启动 <code>launchctl</code>、<code>sudo</code>、<code>osascript</code>，这些启动同样会来问本服务，在闭包里等就会互等。命令行内容经 <code>osascript</code> 的参数传入，不拼进脚本文本。</li>
+<li>日志与通知排在另一条队列上，不耽误回答；通知在单独的线程里发。它要启动 <code>launchctl</code>、<code>sudo</code>、<code>osascript</code>，这些启动同样会来问本服务，在闭包里等就会互等。命令行内容经 <code>osascript</code> 的参数传入，不拼进脚本文本。</li>
+<li>信号层的一连串信号合成一条日志、一次通知，等来源安静 1 秒再写；来源一直不停的，满 5 秒也写。</li>
 <li>放行记在 <code>/var/db/mass-kill-guard/pass</code>，只有 root 能写。服务每次要拒绝之前看一眼，有效就删掉并放行。</li>
 <li>可执行文件装在 <code>/Library/PrivilegedHelperTools/local.mass-kill-guard</code>，<code>/usr/local/bin/mass-kill-guard</code> 是指向它的链接。以 root 运行的程序不能放在用户可写的目录里，否则谁都能替换它。</li>
 </ul>
 <h3>命令与输出</h3>
 <pre><code>$ mass-kill-guard check pkill -f 'cat' -u me -n
 would be denied: ends 260 processes of 143 programs
-  /Applications/Xcode.app (12), /Applications/Safari.app (31), claude (9 sessions), ...
-  "cat", "-u", "me" and "-n" are all patterns: options after the first pattern are not read
+  31	/Applications/Safari.app
+  12	/Applications/Xcode.app
+pkill searches for -u -n too: it reads no options after the first pattern
 
 $ mass-kill-guard status
-running since 2026-12-24 09:12, launches: enforcing, signals: observing
-3 stopped, 1 would have been stopped in the last 7 days
+running since Dec 24, 2026 at 9:12:03 AM
+pkill and killall: enforcing, signals: observing
+last 7 days: 3 stopped, 1 would have been stopped, 0 allowed
 
 $ sudo mass-kill-guard allow
 the next mass kill within 60 seconds goes ahead
@@ -436,6 +459,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 </code></pre>
 <ul>
 <li><code>check</code> 不用 root、不会杀进程，写命令前可以先问一遍。它在匹配词后面发现选项时单独提醒，正是事故的成因。</li>
+<li>用的是配置里的数字，也看信号：不会结束进程的信号说明是无害的。</li>
 <li>进程数、程序数是样例，不是实测。</li>
 </ul>
 </div></details>
@@ -488,7 +512,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 <h3>用户可见变化</h3>
 <ul>
 <li>一次杀进程涉及 5 种以上程序时会被拒绝，并弹通知。原来有意这样做的，先运行 <code>sudo mass-kill-guard allow</code>。</li>
-<li>平时的 <code>pkill -x 某个app</code>、<code>killall Dock</code>、清理编译进程不变，<code>pkill</code> 每次多几十毫秒。</li>
+<li>平时的 <code>pkill -x 某个app</code>、<code>killall Dock</code>、清理编译进程不变，<code>pkill</code> 每次多约 60 毫秒。</li>
 </ul>
 <h3>可发现性</h3>
 <ul>
@@ -515,37 +539,51 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
   <h2>落地步骤</h2>
 <p>所有测试与检查只在虚拟机里跑，本机只编译。虚拟机验收都指 <code>Scripts/run-virtual-machine-checks.zsh</code>，默认用 macOS 26.6.2 那台；会真的杀掉一大片进程的检查，不在用户开着的 27.2 那台上跑。</p>
 <details><summary>1. 包骨架与参数解析</summary><div class="details-body">
-<p><code>Package.swift</code>、<code>KillCommand</code></p><ul><li>依赖：无</li><li>行为：匹配词之后的选项当成匹配词；<code>-9</code>、<code>-TERM</code>、<code>-SIGTERM</code> 都认得；合写的选项（<code>-fn</code>）与带值的选项（<code>-uroot</code>、<code>-u root</code>）结果相同；<code>killall</code> 的 <code>-l</code>、<code>-s</code>、<code>-d</code> 与两者的 <code>-I</code> 不算杀进程，<code>pkill -l</code> 算</li><li>验收：<code>swift test</code> → 退出码 0；事故那条命令解析出 4 个匹配词、没有用户条件</li><li>证据：（实现时填）</li></ul>
+<p><code>Package.swift</code>、<code>KillCommand</code></p><ul><li>依赖：无</li><li>行为：匹配词之后的选项当成匹配词；<code>-9</code>、<code>-TERM</code>、<code>-SIGTERM</code> 都认得；合写的选项（<code>-fn</code>）与带值的选项（<code>-uroot</code>、<code>-u root</code>）结果相同；<code>killall</code> 的 <code>-l</code>、<code>-s</code>、<code>-d</code> 与两者的 <code>-I</code> 不算杀进程，<code>pkill -l</code> 算</li><li>验收：<code>swift test</code> → 退出码 0；事故那条命令解析出 4 个匹配词、没有用户条件</li><li>证据：<code>swift test</code>（虚拟机里）退出码 0，63 项通过；<code>accident</code> 一项核对那条命令解析出 4 个匹配词、没有用户条件</li></ul>
 </div></details>
 <details><summary>2. 进程快照、匹配与 <code>check</code> 命令</summary><div class="details-body">
-<p><code>ProcessSnapshot</code>、<code>ProcessSelection</code>、<code>check</code></p><ul><li>依赖：步骤 1</li><li>行为：结果与系统的 <code>pgrep</code>、<code>killall -s</code> 一致，包括排除自己和祖先、<code>-f</code>、<code>-x</code>、<code>-v</code>、<code>-n</code>、<code>-o</code>、<code>-P</code>、<code>-g</code>、<code>-u</code>、<code>-t</code>；读不到命令行的进程按进程名比</li><li>验收：虚拟机里用 60 组参数分别跑 <code>mass-kill-guard check</code> 与 <code>pgrep</code> / <code>killall -s</code> → 名单逐个相同（允许两次之间新起或退出的进程不同）</li><li>证据：（实现时填）</li></ul>
+<p><code>ProcessSnapshot</code>、<code>ProcessSelection</code>、<code>check</code></p><ul><li>依赖：步骤 1</li><li>行为：结果与系统的 <code>pgrep</code>、<code>killall -s</code> 一致，包括排除自己和祖先、<code>-f</code>、<code>-x</code>、<code>-v</code>、<code>-v -n</code>、<code>-v -o</code>、<code>-v -F</code>、<code>-P</code>、<code>-g</code>、<code>-u</code>、<code>-t</code>，以及重复写的条件；单独的 <code>-n</code>、<code>-o</code> 只选一个，选中 <code>herdr server</code> 时照样拦；程序被升级替换后仍在运行的进程照样算；读不到命令行的进程按进程名比</li><li>验收：虚拟机里用 60 组参数分别跑 <code>mass-kill-guard check --list</code> 与 <code>pgrep</code> / <code>killall -s</code> → 名单逐个相同（允许两次之间新起或退出的进程不同）</li><li>证据：<code>PASS check lists what pgrep and killall list</code>：80 组命令行逐个相同</li></ul>
 </div></details>
 <details><summary>3. 判断规则</summary><div class="details-body">
-<p><code>ProgramIdentity</code>、<code>AgentSession</code>、<code>KillPolicy</code>、<code>Verdict</code></p><ul><li>依赖：步骤 2</li><li>行为：同一个 app 的辅助进程只算一种；100 个 <code>swift-frontend</code> 放行；5 种程序拒绝、4 种放行；两个 agent 会话拒绝、一个放行；<code>herdr</code> 一个就拒绝；发送者自己的后代与兄弟的后代不算；没权限杀的不算</li><li>验收：<code>swift test</code> → 退出码 0，每条行为一项</li><li>证据：（实现时填）</li></ul>
+<p><code>ProgramIdentity</code>、<code>AgentSession</code>、<code>KillPolicy</code>、<code>Verdict</code></p><ul><li>依赖：步骤 2</li><li>行为：同一个 app 的辅助进程只算一种；100 个 <code>swift-frontend</code> 放行；5 种程序拒绝、4 种放行；两个 agent 会话拒绝、一个放行；<code>herdr</code> 一个就拒绝；同一会话里启动链上任何进程的后代都不算，终端里别的窗格算；没权限杀的不算</li><li>验收：<code>swift test</code> → 退出码 0，每条行为一项</li><li>证据：单元测试「What is too much」「What a command would do」「Services of the system」全部通过</li></ul>
 </div></details>
 <details><summary>4. 后台服务与启动层</summary><div class="details-body">
-<p><code>daemon</code>、<code>LaunchGuard</code>、<code>GuardConfiguration</code>、检查程序与脚本</p><ul><li>依赖：步骤 3</li><li>行为：超标的 <code>pkill</code>、<code>killall</code> 不让启动，一个目标都不死；不超标的照常；其他程序的启动不变慢；服务崩溃后被 <code>launchd</code> 拉起，期间一切放行</li><li>验收：虚拟机检查 → 起 6 种程序共 60 个目标，<code>pkill -f</code> 命中全部时以 137 结束、60 个都在；只命中一种时 40 个全部结束；连续启动 500 次 <code>/usr/bin/true</code> 的平均耗时，装前装后相差不到 10%</li><li>证据：（实现时填）</li></ul>
+<p><code>daemon</code>、<code>LaunchGuard</code>、<code>GuardConfiguration</code>、检查程序与脚本</p><ul><li>依赖：步骤 3</li><li>行为：超标的 <code>pkill</code>、<code>killall</code> 不让启动，一个目标都不死；不超标的照常；其他程序的启动不变慢；有人用极慢或极占内存的正则时，别的程序照常启动；服务崩溃后被 <code>launchd</code> 拉起，期间一切放行</li><li>验收：虚拟机检查 → 起 6 种程序共 60 个目标，<code>pkill -f</code> 命中全部时以 137 结束、60 个都在；只命中一种时 40 个全部结束；连续启动 500 次 <code>/usr/bin/true</code> 的平均耗时，装前装后相差不到 10%</li><li>证据：<code>PASS a pkill that hits six programs does not start, and nobody ends</code>：60 个都在；一种程序 40 个全部结束；启动 <code>/usr/bin/true</code> 装前平均 1165 微秒、装后 1147 微秒；4 条恶意正则同时跑时照常工作；杀掉守卫后一切放行</li></ul>
 </div></details>
 <details open><summary>C1. 检查点：事故重演</summary><div class="details-body">
-<p>依赖：步骤 4</p><ul><li>验收：在 26.6.2 虚拟机的登录会话里原样执行 <code>pkill -f 'cat' -u vm -n</code> → 命令以 137 结束，桌面、Finder 与终端都还在，前后两次进程清单里少掉的只有这条命令自己</li><li>证据：（实现时填）</li></ul>
+<p>依赖：步骤 4</p><ul><li>验收：在 26.6.2 虚拟机的登录会话里原样执行 <code>pkill -f 'cat' -u vm -n</code> → 命令以 137 结束，桌面、Finder 与终端都还在，前后两次进程清单里少掉的只有这条命令自己</li><li>证据：<code>PASS the command of the accident ends nothing</code>：原本会结束 52 个进程、39 种程序，Finder、程序坞和其他 app 都还在</li></ul>
 </div></details>
 <details><summary>5. 信号层</summary><div class="details-body">
-<p><code>SignalGuard</code>、<code>KillWindow</code></p><ul><li>依赖：步骤 4</li><li>行为：shell 内建 <code>kill</code>、<code>/bin/kill</code>、<code>xargs</code>、Python 的循环都停在第 5 种程序；<code>kill -1</code> 一个都不死；脚本清掉自己起的 8 种工具放行；注销与关机不受影响；只记录的模式下全部放行但有日志</li><li>验收：虚拟机检查 → 每种杀法一项，前 4 种程序结束、其余全部活着；虚拟机正常注销并重启一次</li><li>证据：（实现时填）</li></ul>
+<p><code>SignalGuard</code>、<code>KillWindow</code></p><ul><li>依赖：步骤 4</li><li>行为：shell 内建 <code>kill</code>、<code>/bin/kill</code>、<code>xargs</code>、Perl 的循环都停在第 5 种程序；<code>kill -1</code> 一个都不死；脚本清掉自己起的 8 种工具放行；注销与关机不受影响；只记录的模式下全部放行但有日志</li><li>验收：虚拟机检查 → 每种杀法一项，前 4 种程序结束、其余全部活着；虚拟机注销一次、重启一次，日志里没有拦下任何东西</li><li>证据：shell 内建 <code>kill</code>、<code>/bin/kill</code>、<code>xargs</code>、8 个并行的 <code>xargs</code>、Perl、Tcl、Ruby、循环 <code>sudo kill</code> 各剩 36 个，<code>kill -1</code> 剩 40 个；脚本清掉自己起的 8 种工具放行；打开信号层后注销、重启虚拟机各一次，没有拦任何东西</li></ul>
 </div></details>
 <details><summary>6. 通知、日志与放行</summary><div class="details-body">
-<p><code>UserNotifier</code>、<code>EventLog</code>、<code>Pass</code>、<code>status</code>、<code>log</code>、<code>allow</code>、<code>enforce</code>、<code>observe</code></p><ul><li>依赖：步骤 5</li><li>行为：拦下时弹一次通知，10 秒内同一来源不重复；命令行里的引号与反斜杠原样显示；没有登录用户时只写日志；放行 60 秒内有效、只用一次；普通用户不能放行</li><li>验收：虚拟机检查 → 系统日志里有 <code>Presenting</code>，内容与命令一致；<code>allow</code> 之后第一次放行、第二次拒绝；普通用户运行 <code>allow</code> 报错退出</li><li>证据：（实现时填）</li></ul>
+<p><code>UserNotifier</code>、<code>EventLog</code>、<code>Pass</code>、<code>status</code>、<code>log</code>、<code>allow</code>、<code>enforce</code>、<code>observe</code></p><ul><li>依赖：步骤 5</li><li>行为：拦下时弹一次通知，10 秒内同一来源不重复；命令行里的引号与反斜杠原样显示；没有登录用户时只写日志；放行 60 秒内有效、只用一次；普通用户不能放行</li><li>验收：虚拟机检查 → 系统日志里有 <code>Presenting</code>，内容与命令一致；<code>allow</code> 之后第一次放行、第二次拒绝；普通用户运行 <code>allow</code> 报错退出</li><li>证据：<code>PASS the user is told once about each source</code>：系统日志里一条 <code>Presenting</code>；<code>allow</code> 后第一次放行、第二次拒绝；普通用户 <code>allow</code> 报错。通知的文字要你看一眼</li></ul>
 </div></details>
 <details><summary>7. 安装与文档</summary><div class="details-body">
-<p><code>install.sh</code>、<code>local.mass-kill-guard.plist</code>、README、指南、实现说明</p><ul><li>依赖：步骤 6</li><li>行为：一条命令装好或更新；<code>--uninstall</code> 清得干净；重启后自动运行；安装目录普通用户不可写</li><li>验收：两台虚拟机各装一次、重启一次、卸载一次 → 重启后 <code>status</code> 显示正在运行，卸载后文件与服务都不在</li><li>证据：（实现时填）</li></ul>
+<p><code>install.sh</code>、<code>local.mass-kill-guard.plist</code>、README、指南、实现说明</p><ul><li>依赖：步骤 6</li><li>行为：一条命令装好或更新；<code>--uninstall</code> 清得干净；重启后自动运行；安装目录普通用户不可写</li><li>验收：两台虚拟机各装一次、卸载一次，26.6.2 那台再重启一次 → 重启后 <code>status</code> 显示正在运行，卸载后文件与服务都不在</li><li>证据：<code>Scripts/check-installation.zsh</code> 在两台虚拟机上都通过：安装、更新、被杀后自己回来、卸载干净；26.6.2 另外重启一次，自动运行且设置还在</li></ul>
 </div></details>
 <details open><summary>C2. 检查点：装到 Ultra 上</summary><div class="details-body">
-<p>依赖：步骤 7</p><ul><li>验收：要你做：运行 <code>sudo ./install.sh</code>；之后用几天，<code>mass-kill-guard log</code> 里没有误拦，再运行 <code>sudo mass-kill-guard enforce</code> 打开信号层</li><li>证据：（实现时填）</li></ul>
+<p>依赖：步骤 7</p><ul><li>验收：要你做：运行 <code>./install.sh</code>（以自己的身份运行，它会在需要时要密码）；之后用几天，<code>mass-kill-guard log</code> 里没有误拦，再运行 <code>sudo mass-kill-guard enforce</code> 打开信号层</li><li>证据：（实现时填）</li></ul>
 </div></details>
 </section>
 
 <section id="results">
   <h2>实测结果</h2>
-<p>实现后填写。</p>
+<p>最后一次验证（两台虚拟机，最新代码）：</p>
+<div class="table-wrap"><table><thead><tr><th>虚拟机</th><th>真实检查</th><th>单元测试</th><th>安装检查</th></tr></thead><tbody>
+<tr><td>macOS 26.6.2</td><td>26 项通过，含事故重演</td><td>63 项通过</td><td>11 项通过，含注销与重启</td></tr>
+<tr><td>macOS 27.2</td><td>没有跑，用户开着这台，不在上面成片杀进程</td><td>63 项通过</td><td>8 项通过，没有重启</td></tr>
+</tbody></table></div>
+<p>代价：</p>
+<div class="table-wrap"><table><thead><tr><th>项目</th><th>没装</th><th>装了</th></tr></thead><tbody>
+<tr><td>启动一个程序</td><td>1165 微秒</td><td>1147 微秒</td></tr>
+<tr><td>运行一次 <code>pkill</code>（480 个进程）</td><td>18 毫秒</td><td>约 80 毫秒</td></tr>
+<tr><td>守卫自己占的内存</td><td>—</td><td>9 MB</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>恶意正则</strong>：4 条同时跑（两条吃内存、一条骗过估算、一条算几分钟），期间启动 10 个从没启动过的程序共不到 8 秒，守卫内存不超过 200 MB，之后照常拦。</li>
+<li><strong>没做的</strong>：通知的文字没有人看过，只从系统日志确认弹出过一次；在真机上的误拦情况要装了才知道。</li>
+</ul>
 </section>
 
 <section id="follow-ups">
@@ -558,7 +596,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 
 <section id="log">
   <h2>决策日志</h2>
-<details><summary>9 条，最近一条：临时签名，不用 Developer ID</summary><div class="details-body">
+<details><summary>16 条，最近一条：实现完成，待用户看过后收尾</summary><div class="details-body">
 <div class="table-wrap"><table><thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead><tbody>
 <tr><td>2026-12-23</td><td>Created as Draft</td><td>一条写错的 <code>pkill</code> 杀掉 260 个进程，现有的命令行拦截看不到脚本里的</td></tr>
 <tr><td>2026-12-23</td><td>单独做一个工具，要能拦，不只是记录</td><td>用户选择</td></tr>
@@ -569,6 +607,13 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 <tr><td>2026-12-23</td><td>两层都做，否掉「只在启动时拦、信号层兜底」与「只做信号层」</td><td>实测信号层能准确止住，但会先死几个；启动层一个都不死，却只认得 <code>pkill</code> 与 <code>killall</code></td></tr>
 <tr><td>2026-12-23</td><td>否掉「包一层假的 <code>pkill</code>」</td><td>写绝对路径就绕过去了，别的语言发的信号也看不到</td></tr>
 <tr><td>2026-12-23</td><td>临时签名，不用 Developer ID</td><td>实测没有描述文件的 Developer ID 签名会被系统拒绝；两台 Mac 都关了 SIP</td></tr>
+<tr><td>2026-12-23</td><td>用户批准，开始实现</td><td>在当前会话里逐步做，只提交到本地仓库；步骤前后相依，不并行</td></tr>
+<tr><td>2026-12-23</td><td>来源与自己人都按同一会话里的整条启动链算，否掉「只算到父进程」</td><td>只算父进程两头都错：脚本反复跑 <code>xargs kill</code> 时每轮都能再杀几种；终端里直接敲的循环 <code>kill</code>，父进程是 <code>herdr server</code>，所有窗格都成了自己人</td></tr>
+<tr><td>2026-12-23</td><td>比对放进受限的子进程，否掉「先估算正则大小」</td><td>普通用户的一条命令就能让 root 服务吃掉几十 GB 内存或占住线程；估算试过两版，审查都找得到绕过的写法</td></tr>
+<tr><td>2026-12-23</td><td>启动链穿过 <code>sudo</code></td><td>在终端里它给命令另开会话，循环 <code>sudo kill</code> 否则一个都拦不住（实测 40 个全死）</td></tr>
+<tr><td>2026-12-23</td><td>日志用 FrameworkToolbox 的宏写进系统日志</td><td>全局规则；大小由系统管，普通用户灌不满磁盘</td></tr>
+<tr><td>2026-12-23</td><td>规则的数字写 0 表示关掉</td><td>按字面比较会变成拒绝一切</td></tr>
+<tr><td>2026-12-23</td><td>实现完成，待用户看过后收尾</td><td>7 步与事故重演都已验证；装到 Ultra 上由用户自己运行安装命令。配套文档为使用指南、实现说明、已裁决的审查发现；没有需要登记的新术语</td></tr>
 </tbody></table></div>
 </div></details>
 </section>
