@@ -157,7 +157,9 @@ let launchChecks: [Check] = [
         let user = try shell("stat -f %Su /dev/console").output.trimmingCharacters(in: .whitespacesAndNewlines)
         try expect(user != "root" && !user.isEmpty, "nobody is logged in")
         func applications() throws -> Set<String> {
-            try Set(run("/bin/ps", "-axo", "pid=,comm=").output.split(separator: "\n").map(String.init)
+            // Services of the system come and go by themselves, and the user
+            // could not end them anyway.
+            try Set(run("/bin/ps", "-x", "-U", user, "-o", "pid=,comm=").output.split(separator: "\n").map(String.init)
                 .filter { $0.contains(".app/") || $0.hasSuffix("sh") })
         }
         let guardian = try Guard(program: program)
