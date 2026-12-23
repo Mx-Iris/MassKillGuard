@@ -106,6 +106,34 @@ let launchChecks: [Check] = [
         defer { try? targets.end() }
         try expect(run("/usr/bin/pkill", "-f", targets.pattern).wasKilled, "the permission was still good")
     },
+    Check(name: "patterns that take gigabytes or hours do not hold up anybody else") { program in
+        let guardian = try Guard(program: program)
+        let long = String(repeating: "a", count: 200_000)
+        let targets = try Targets(programCount: 6, count: 12)
+        defer { try? targets.end() }
+        // Too much memory, too much for an estimate, and too much time.
+        let patterns = [
+            "((((a{255}){255}){255}){255})", String(repeating: "(", count: 4000) + "a" + String(repeating: ")", count: 4000) + "{255}",
+            "[[:alpha:][]((((a{255}){255}){255}){255})[]]", "((a?){50}){9}b",
+        ]
+        // They are ended soon: the real pkill would go on with them.
+        try shell("sleep 30 \(long) & " + patterns.map { "perl -e 'alarm 9; exec @ARGV' /usr/bin/pkill -f '\($0)' &" }.joined(separator: " ") + " true")
+        let start = Date()
+        for index in 0 ..< 10 {
+            // A program that was never started before, so that the guard is asked.
+            let path = workspace.appending(path: "fresh-\(index)").path
+            try FileManager.default.copyItem(atPath: CommandLine.arguments[0], toPath: path)
+            _ = try run(path, "nothing")
+            usleep(300_000)
+        }
+        let time = Date().timeIntervalSince(start)
+        try expect(time < 8, "ten launches took \(time) seconds")
+        sleep(8)
+        // And it still does its work.
+        try expect(run("/usr/bin/pkill", "-f", targets.pattern).wasKilled, "pkill was not stopped afterwards")
+        let memory = try guardian.memory()
+        try expect(memory < 200_000_000, "the guard uses \(memory) bytes")
+    },
     Check(name: "the user is told once about each source") { program in
         try expect(shell("stat -f %Su /dev/console").output != "root\n", "nobody is logged in")
         let targets = try Targets(programCount: 6, count: 12)

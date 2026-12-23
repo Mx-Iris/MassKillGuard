@@ -11,6 +11,7 @@ final class GuardContext: Sendable {
     let bursts = SignalBursts()
 
     private let log: EventLog
+    private let passLock = OSAllocatedUnfairLock()
     private let notifier = UserNotifier()
     /// Everything that can wait until the decision is made, in order.
     private let reports = DispatchQueue(label: "MassKillGuard.reports")
@@ -33,9 +34,31 @@ final class GuardContext: Sendable {
         window.withLock { $0.verdict(adding: target, from: sources, at: Self.now, policy: policy) }
     }
 
+    /// Uses up a permission for signals that go too far.
+    ///
+    /// Several signals can find out at the same time that they are too many.
+    /// One of them gets the permission, and the others belong to the same kill.
+    ///
+    /// - Returns: Whether the signal may go ahead, and whether it is the one that
+    ///   has used the permission.
+    func usePass(for target: KillTarget, from sources: [ProcessIdentifier], policy: KillPolicy) -> (isAllowed: Bool, isFirst: Bool) {
+        passLock.withLock {
+            if add(target, from: sources, policy: policy).verdict == .allow {
+                return (true, false)
+            }
+            guard pass.use() else {
+                return (false, false)
+            }
+            for source in sources {
+                window.withLock { $0.exempt(source, at: Self.now, hasBegun: true) }
+            }
+            return (true, true)
+        }
+    }
+
     /// Lets all signals of a process through until it is quiet.
-    func exempt(_ source: ProcessIdentifier, hasBegun: Bool = false) {
-        window.withLock { $0.exempt(source, at: Self.now, hasBegun: hasBegun) }
+    func exempt(_ source: ProcessIdentifier) {
+        window.withLock { $0.exempt(source, at: Self.now) }
     }
 
     /// Writes an event down, and tells the user when something was stopped.

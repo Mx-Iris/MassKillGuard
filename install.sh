@@ -33,6 +33,10 @@ stopService() {
     for attempt in {1..50}; do sudo launchctl print system/$label > /dev/null 2>&1 || return 0; sleep 0.1; done
 }
 
+isSafe() { # <directory>
+    [[ $(stat -f %u $1) == 0 && -z $(find $1 -maxdepth 0 -perm +022 ! -perm -1000) ]]
+}
+
 if $uninstalls; then
     stopService
     sudo rm -rf $program $service $link $data
@@ -45,7 +49,7 @@ if [[ $(csrutil status) != *disabled* ]]; then
     exit 1
 fi
 
-if [[ -d ${program:h} && ( $(stat -f %u ${program:h}) != 0 || -n $(find ${program:h} -maxdepth 0 -perm +022 ! -perm -1000) ) ]]; then
+if [[ -d ${program:h} ]] && ! isSafe ${program:h}; then
     print -u2 "others can write to ${program:h}, so the service would not be safe there"
     exit 1
 fi
@@ -69,8 +73,14 @@ for needed in ${program:h} ${link:h} /Library/Logs/MassKillGuard; do
 done
 sudo install -S -o root -g wheel -m 755 $staging/mass-kill-guard $program
 sudo install -S -o root -g wheel -m 644 $directory/$label.plist $service
-sudo ln -sfh $program $link
+# Whoever can write there could put another program in its place, and wait for somebody to run it
+# with sudo.
+if isSafe ${link:h}; then
+    sudo ln -sfh $program $link
+else
+    print "others can write to ${link:h}, so there is no link; run $program instead"
+fi
 sudo launchctl bootstrap system $service
 
-for attempt in {1..50}; do $link status > /dev/null 2>&1 && break; sleep 0.2; done
-$link status || { print -u2 "it does not run; see /Library/Logs/MassKillGuard/daemon.log"; exit 1; }
+for attempt in {1..50}; do $program status > /dev/null 2>&1 && break; sleep 0.2; done
+$program status || { print -u2 "it does not run; see /Library/Logs/MassKillGuard/daemon.log"; exit 1; }

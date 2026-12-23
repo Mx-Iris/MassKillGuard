@@ -91,6 +91,9 @@ struct EventLogTests {
     @Test("an event is described in one line")
     func description() {
         #expect(event(1).shortCommand == #"pkill -f 'a "b" \ c'"#)
+        var escaping = event(1)
+        escaping.commandLine = ["pkill", "a\u{1B}[2Kb\n"]
+        #expect(escaping.shortCommand == #"pkill a\u{1b}[2Kb\u{a}"#)
         #expect(event(1).summary == "3 processes of 2 programs")
         #expect(event(1).explanation.hasSuffix("would have ended 3 processes of 2 programs"))
         var signals = event(1)

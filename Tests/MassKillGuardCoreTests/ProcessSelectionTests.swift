@@ -74,6 +74,11 @@ struct ProcessSelectionTests {
     @Test("killall takes an invalid expression for a name and goes on")
     func killallWithInvalidExpression() throws {
         #expect(try pick(.killall, "-m", "*", "cat") == [21])
+        // The first pattern matches before the invalid one is ever tried.
+        #expect(try pick(.killall, "-m", ".", "*") == [10, 11, 20, 21, 23])
+        // 10 and 11 come first: "a" hits Terminal, then the shell brings up
+        // the invalid one, and from there on everything is a name.
+        #expect(try pick(.killall, "-m", "a", "*", "cat") == [10, 21])
     }
 
     @Test("killall -e looks at the effective user")
@@ -87,18 +92,6 @@ struct ProcessSelectionTests {
         }
         #expect(try pick("tool") == [30])
         #expect(try pick("-e", "tool") == [31])
-    }
-
-    @Test("expressions that would take gigabytes or minutes are not tried", .timeLimit(.minutes(1)), arguments: [
-        ["((((a{255}){255}){255}){255})"], ["((a?){50}){40}"], [String](repeating: "(a{255}){3}", count: 4000),
-        [String](repeating: "b", count: 2000),
-    ])
-    func hugeExpression(patterns: [String]) throws {
-        let command = try #require(KillCommand(tool: .pkill, arguments: patterns))
-        #expect(command.selection.processes(in: snapshot, pickedBy: 12) == nil)
-        #expect(try pick(.pkill, "c{1}a{1,3}t") == [21, 22, 23, 24])
-        // Long names and paths are no trouble.
-        #expect(try pick(.pkill, "cat", String(repeating: "x", count: 600)) == [21, 22, 23, 24])
     }
 
     @Test("an invalid expression picks nobody, because the command gives up")

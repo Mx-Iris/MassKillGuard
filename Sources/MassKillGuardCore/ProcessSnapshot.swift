@@ -81,21 +81,20 @@ public struct ProcessSnapshot: Sendable {
     /// Thrown when the kernel does not return its table of processes.
     public struct Unavailable: Error {}
 
-    private var processesByIdentifier: [ProcessIdentifier: RunningProcess]
+    /// The processes in the order of the kernel, in which the tools look at them.
+    public let processes: [RunningProcess]
+
+    private let processesByIdentifier: [ProcessIdentifier: RunningProcess]
 
     /// Creates a snapshot from known processes.
     public init(_ processes: some Sequence<RunningProcess>) {
+        self.processes = Array(processes)
         processesByIdentifier = Dictionary(processes.map { ($0.identifier, $0) }) { first, _ in first }
     }
 
     /// Looks at all processes now.
     public static func current() throws -> ProcessSnapshot {
         try ProcessSnapshot(kernelTable().filter { $0.kp_proc.p_stat != SZOMB }.map(RunningProcess.init))
-    }
-
-    /// The processes in no particular order.
-    public var processes: some Collection<RunningProcess> {
-        processesByIdentifier.values
     }
 
     public subscript(identifier: ProcessIdentifier) -> RunningProcess? {

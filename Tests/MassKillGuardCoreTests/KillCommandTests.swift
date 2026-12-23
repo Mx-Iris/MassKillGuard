@@ -127,6 +127,8 @@ struct KillallCommandTests {
         #expect(parse("-e", "-u", "root", "x")?.selection.effectiveUsers == [0])
         // Unlike pkill it only reads decimal numbers.
         #expect(parse("-u", "0501", "x")?.selection.realUsers == [501])
+        #expect(parse("-u", " 501", "x")?.selection.realUsers == [501])
+        #expect(parse("-u", "", "x") == nil)
     }
 
     @Test("-m makes names expressions, -c asks for one more")

@@ -22,16 +22,18 @@ struct LaunchGuard: Sendable {
             return .allow
         }
         let process = event.target.processIdentifier
-        let configuration = context.configuration.current
         // When something cannot be worked out the command runs. The signals
         // are still looked at one by one.
-        guard let snapshot = try? ProcessSnapshot.current(),
-              let plan = KillPlan(command, runBy: process, in: snapshot, policy: configuration.policy) else {
+        let request = Evaluation.Request(
+            tool: tool.rawValue, arguments: Array(arguments.dropFirst()), process: process.rawValue,
+            policy: context.configuration.current.policy
+        )
+        guard let answer = await EvaluationWorker.evaluate(request) else {
             // Whoever runs the command chooses how long it is.
             #log(.error, "cannot tell whom this would end: \(arguments.joined(separator: " ").prefix(500), privacy: .public)")
             return .allow
         }
-        guard case .deny(let reason) = plan.verdict else {
+        guard let reason = answer.reason else {
             return .allow
         }
 
@@ -40,15 +42,13 @@ struct LaunchGuard: Sendable {
             context.exempt(process)
         }
         let logged = LoggedEvent(
-            date: Date(), layer: .launch, outcome: isAllowed ? .allowed : .stopped, reason: "\(reason)",
+            date: Date(), layer: .launch, outcome: isAllowed ? .allowed : .stopped, reason: reason,
             commandLine: arguments, user: event.target.auditToken.effectiveUserIdentifier.rawValue,
             workingDirectory: event.workingDirectory?.path.string,
             herdrPane: event.environmentValue(named: "HERDR_PANE_ID"),
-            ancestors: snapshot.ancestors(of: process).map { $0.executablePath?.string ?? $0.shortName },
-            programs: plan.targets.countsByProgram
+            ancestors: answer.ancestors, programs: answer.programs
         )
-        let source = snapshot[process]?.parentIdentifier ?? process
-        context.report(logged, source: source)
+        context.report(logged, source: answer.parent.map(ProcessIdentifier.init(rawValue:)) ?? process)
         return isAllowed ? .allow : .deny
     }
 

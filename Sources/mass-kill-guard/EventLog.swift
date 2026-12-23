@@ -39,7 +39,11 @@ struct LoggedEvent: Codable, Equatable, Sendable {
 
     /// The command as one would type it, not longer than fits a notification.
     var shortCommand: String {
+        // Control characters could change what a terminal shows.
         let command = commandLine.map { $0.contains(" ") || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
+            .unicodeScalars.map { scalar in
+                scalar.properties.generalCategory == .control ? "\\u{\(String(scalar.value, radix: 16))}" : String(scalar)
+            }.joined()
         return command.count > 120 ? command.prefix(119) + "…" : command
     }
 

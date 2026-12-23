@@ -42,6 +42,17 @@ let signalChecks: [Check] = [
             "script -q /dev/null /bin/bash -c 'for p in $(pgrep -f \($0.pattern)); do sudo -n /bin/kill $p; done'"
         }
     },
+    Check(name: "an allowed kill with several processes at once goes through as a whole") { program in
+        for _ in 0 ..< 3 {
+            let guardian = try Guard(program: program, enforcesSignals: true)
+            try expectEqual(guardian.command("allow").status, 0, "allow")
+            let targets = try Targets(programCount: 8, count: 40)
+            defer { try? targets.end() }
+            try shell("pgrep -f \(targets.pattern) | xargs -n1 -P8 /bin/kill")
+            try expectEqual(targets.survivors().count, 0, "survivors")
+            try expectEqual(guardian.events(atLeast: 1).map { $0["outcome"] as? String }, ["allowed"], "the log")
+        }
+    },
     Check(name: "the interpreters of the system are stopped too") { program in
         try checkIsStopped(program) { "echo 'foreach p [exec pgrep -f \($0.pattern)] { catch { exec /bin/kill -9 $p } }' | /usr/bin/tclsh" }
         try checkIsStopped(program) { "/usr/bin/ruby -e '`pgrep -f \($0.pattern)`.split.each { |p| Process.kill(9, p.to_i) rescue nil }'" }
@@ -78,10 +89,15 @@ let signalChecks: [Check] = [
         let guardian = try Guard(program: program, enforcesSignals: true)
         let targets = try Targets(programCount: 8, count: 40)
         defer { try? targets.end() }
-        try shell("(for i in $(seq 1 45); do pgrep -f \(targets.pattern) | xargs kill; sleep 0.4; done) > /dev/null 2>&1 < /dev/null & sleep 6")
-        let event = try guardian.events(atLeast: 1).last
-        try expectEqual(event?["outcome"] as? String, "stopped", "the outcome in the log")
-        try expect(event?["workingDirectory"] as? String != nil, "the log does not say where")
+        // The log is read while the loop goes on, by the shell that leads to it:
+        // without that shell the signals would come from somebody else.
+        let log = guardian.root.appending(path: "Library/Logs/MassKillGuard/events.jsonl").path
+        let output = try shell("""
+            (for i in $(seq 1 30); do pgrep -f \(targets.pattern) | xargs kill; sleep 0.4; done) > /dev/null 2>&1 < /dev/null &
+            sleep 8; cat '\(log)'; kill -USR1 $!
+            """).output
+        try expect(output.contains("\"outcome\":\"stopped\""), "nothing was logged while it went on: \(output.prefix(200))")
+        try expect(output.contains("\"workingDirectory\""), "the log does not say where")
         try expect(targets.survivors().count >= 36, "too few survived")
     },
     Check(name: "observing writes down what enforcing would stop") { program in

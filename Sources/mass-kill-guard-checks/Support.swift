@@ -158,6 +158,16 @@ final class Guard {
         process.waitUntilExit()
     }
 
+    /// The memory it uses, in bytes.
+    func memory() throws -> UInt64 {
+        var usage = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &usage) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(process.processIdentifier, RUSAGE_INFO_V4, $0) }
+        }
+        try expectEqual(result, 0, "proc_pid_rusage")
+        return usage.ri_lifetime_max_phys_footprint
+    }
+
     /// Ends it the hard way.
     func crash() {
         kill(process.processIdentifier, SIGKILL)

@@ -40,8 +40,8 @@ struct Daemon: AsyncParsableCommand {
         try NeedsRoot.check()
         // Whoever starts the guard reads its output through a pipe or a file.
         setvbuf(stdout, nil, _IOLBF, 0)
-        // Otherwise expressions would take each byte for a character.
-        setlocale(LC_CTYPE, "UTF-8")
+        // A worker can end before it has read everything.
+        signal(SIGPIPE, SIG_IGN)
         let context = GuardContext(paths: common.paths)
         let launches = LaunchGuard(context: context)
         let signals = SignalGuard(context: context)

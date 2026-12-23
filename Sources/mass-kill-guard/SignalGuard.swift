@@ -39,12 +39,14 @@ struct SignalGuard: Sendable {
         }
 
         let isEnforcing = configuration.signalMode == .enforce
-        if isEnforcing, context.pass.use() {
-            for source in sources {
-                context.exempt(source, hasBegun: true)
+        if isEnforcing {
+            let (isAllowed, isFirst) = context.usePass(for: killTarget, from: sources, policy: configuration.policy)
+            if isFirst {
+                report(sender, sources: sources, targets: targets, reason: reason, outcome: .allowed)
             }
-            report(sender, sources: sources, targets: targets, reason: reason, outcome: .allowed)
-            return .allow
+            if isAllowed {
+                return .allow
+            }
         }
         report(sender, sources: sources, targets: targets, reason: reason, outcome: isEnforcing ? .stopped : .observed)
         return isEnforcing ? .deny : .allow

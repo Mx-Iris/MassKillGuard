@@ -141,19 +141,21 @@ extension KillCommand {
         in value: String?, named lookUp: (String) -> UInt32?
     ) throws -> Set<UInt32> {
         try Set(split(value).map { element in
-            var end: UnsafeMutablePointer<CChar>?
-            let number = element.withCString { start in
-                let number = strtol(start, &end, 0)
-                return end?.pointee == 0 ? number : nil
-            }
-            if let number {
-                return UInt32(truncatingIfNeeded: number)
-            }
-            guard let identifier = lookUp(element) else {
+            guard let identifier = number(in: element, base: 0) ?? lookUp(element) else {
                 throw Harmless.invalidArguments
             }
             return identifier
         })
+    }
+
+    /// A number the way `strtol` reads it, for instance after blanks. With base
+    /// 0 it can be octal or hexadecimal.
+    private static func number(in text: String, base: Int32) -> UInt32? {
+        text.withCString { start in
+            var end: UnsafeMutablePointer<CChar>?
+            let number = strtol(start, &end, base)
+            return start.pointee != 0 && end?.pointee == 0 ? UInt32(truncatingIfNeeded: number) : nil
+        }
     }
 
     private static func terminal(named name: String) throws -> ProcessSelection.Terminal {
@@ -208,6 +210,7 @@ extension KillCommand {
         selection.isExact = true
         selection.isLiteral = true
         selection.needsArguments = true
+        selection.fallsBackToNames = true
         // killall leaves out itself and nobody else.
         selection.includesAncestors = true
         var user: UInt32?
@@ -239,7 +242,7 @@ extension KillCommand {
                 selection.terminals = try [terminal(named: name)]
                 isNarrowed = true
             case "u":
-                guard let value, let identifier = UInt32(value) ?? getpwnam(value)?.pointee.pw_uid else {
+                guard let value, let identifier = number(in: value, base: 10) ?? getpwnam(value)?.pointee.pw_uid else {
                     throw Harmless.invalidArguments
                 }
                 user = identifier

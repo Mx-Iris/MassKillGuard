@@ -19,6 +19,9 @@ struct MassKillGuardChecks {
         if arguments.count == 2, arguments[1] == "target" {
             while true { pause() }
         }
+        if arguments.count == 2, arguments[1] == "nothing" {
+            exit(0)
+        }
         guard arguments.count >= 2, geteuid() == 0, isInVirtualMachine else {
             print("needs the path of mass-kill-guard, root, and a virtual machine")
             exit(2)

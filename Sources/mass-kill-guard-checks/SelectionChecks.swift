@@ -30,7 +30,7 @@ let selectionChecks: [Check] = [
         let killall = [
             ["-m", "."], ["-m", "d$"], ["-m", "^target"], ["target-0"], ["target-0", "target-1"], ["-u", user, "-m", "."],
             ["-u", user], ["-u", "root", "-m", "s"], ["-e", "-u", "root", "-m", "."], ["-c", "launchd", "launchd"], ["launchd"],
-            ["-9", "Finder"], ["Finder", "-9"], ["-m", "*", "Finder", "Dock"], ["-e", "-m", "."], ["-u", "0\(try shell("id -u \(user)").output.trimmingCharacters(in: .newlines))", "-m", "."],
+            ["-9", "Finder"], ["Finder", "-9"], ["-m", "*", "Finder", "Dock"], ["-m", ".", "*"], ["-m", "a", "*", "Finder"], ["-u", " 0", "-m", "."], ["-e", "-m", "."], ["-u", "0\(try shell("id -u \(user)").output.trimmingCharacters(in: .newlines))", "-m", "."],
         ]
         var differences: [String] = []
         for (tool, sets) in [("pkill", common), ("killall", killall)] {
