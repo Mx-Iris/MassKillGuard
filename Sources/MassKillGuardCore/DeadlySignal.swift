@@ -42,10 +42,13 @@ extension ProcessIdentifier {
         }
     }
 
-    /// Whether both belong to the same session.
-    public func isInSession(of other: ProcessIdentifier) -> Bool {
+    /// The process and those that led to it within its session, right now; see
+    /// ``ProcessSnapshot/lineage(of:)``.
+    public func currentLineage() -> [ProcessIdentifier] {
         let session = getsid(rawValue)
-        return session != -1 && session == getsid(other.rawValue)
+        return [self] + currentAncestors().prefix { ancestor in
+            ancestor != .launchd && session != -1 && getsid(ancestor.rawValue) == session
+        }
     }
 
     private func kernelInformation() -> kinfo_proc? {

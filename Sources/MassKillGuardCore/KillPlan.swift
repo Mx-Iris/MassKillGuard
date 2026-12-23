@@ -18,13 +18,10 @@ public struct KillPlan: Sendable {
             return nil
         }
         let user = snapshot[process]?.effectiveUser ?? .root
-        let parent = snapshot[process].flatMap { snapshot[$0.parentIdentifier] }
-        let family = Family(
-            of: process, parent: parent?.identifier, isSameSession: parent?.session == snapshot[process]?.session
-        )
+        let family = Set(snapshot.lineage(of: process))
         targets = picked.compactMap { target in
             guard target.canBeSignalled(by: user),
-                  !family.contains(ancestors: snapshot.ancestors(of: target.identifier).map(\.identifier)) else {
+                  !snapshot.ancestors(of: target.identifier).contains(where: { family.contains($0.identifier) }) else {
                 return nil
             }
             // A program that was replaced while it runs has no path any more,
@@ -38,29 +35,3 @@ public struct KillPlan: Sendable {
     }
 }
 
-/// The processes that belong to whoever sends a signal: what it started, and
-/// what its parent started. Ending those is tidying up.
-///
-/// The parent only counts in the same session. The shell of a terminal leads a
-/// session of its own; its parent is the terminal, which has also started all
-/// the other shells with everything in them.
-public struct Family: Sendable {
-    private var heads: Set<ProcessIdentifier>
-
-    /// - Parameters:
-    ///   - sender: The process that sends the signal.
-    ///   - parent: Its parent. `launchd` is everybody's parent in the end, so it
-    ///     does not make a family.
-    ///   - isSameSession: Whether both belong to the same session.
-    public init(of sender: ProcessIdentifier, parent: ProcessIdentifier?, isSameSession: Bool) {
-        heads = [sender]
-        if let parent, parent.rawValue > 1, isSameSession {
-            heads.insert(parent)
-        }
-    }
-
-    /// Whether a process with these ancestors belongs to the family.
-    public func contains(ancestors: some Sequence<ProcessIdentifier>) -> Bool {
-        ancestors.contains(where: heads.contains)
-    }
-}

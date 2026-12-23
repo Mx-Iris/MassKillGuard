@@ -65,11 +65,11 @@
 
 **哪些不算进去。**
 
-- 自己人：发送者的后代，以及发送者父进程的后代。编译脚本超时后清掉自己起的一串工具、模拟器关机、herdr 关掉一个窗格，都属于这种。父进程要和发送者在同一个会话（session）里才算：终端里的 shell 自成一个会话，它的父进程是终端或 `herdr server`，底下挂着所有别的窗格，那些不是自己人。
+- 自己人：发送者在同一个会话（session）里的启动链上，任何一个进程的后代——从 `kill`、`xargs`、脚本一直到终端里的 shell。编译脚本超时后清掉自己起的一串工具、模拟器关机、herdr 关掉一个窗格，都属于这种。到会话为止，是因为终端里每个 shell 自成一个会话，再往上是终端或 `herdr server`，底下挂着所有别的窗格，那些不是自己人。
 - 反正杀不掉的：发送者没有权限结束的进程，以及谁都杀不掉的 `launchd`。
 - 系统自己的服务发的信号：`/System`、`/usr/libexec`、`/usr/sbin`、`/sbin` 下的系统程序。注销、关机、重启不受影响。
 
-**来源怎么算。** 发送信号的进程和它的父进程各记一份，任一份超标就拦。父进程是 `launchd`、系统服务，或者在另一个会话里时，不记父进程那份。
+**来源怎么算。** 启动链上的每个进程各记一份，任一份超标就拦：脚本里反复跑 `pgrep … | xargs kill`，每轮的 `kill` 和 `xargs` 都是新进程，只有脚本是同一个。`launchd` 与系统服务不记。
 
 **拦下之后。**
 
@@ -150,7 +150,7 @@ pkill / killall starts                        any process sends a deadly signal
   -> LaunchGuard                                -> SignalGuard
        parse arguments                               sender is a system service? -> allow
        snapshot all processes (~30 ms)               target is the sender's own?  -> allow
-       select like the tool does                     KillWindow[sender], KillWindow[parent]
+       select like the tool does                     KillWindow of everyone in its lineage
        -> KillPolicy.verdict  <--- same rules --->   -> KillPolicy.verdict
             |- allow -> it runs                           |- allow -> delivered
             `- deny  -> "Killed: 9", nobody dies          `- deny  -> EPERM, target survives
@@ -335,7 +335,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
    - 证据：`PASS check lists what pgrep and killall list`：65 组命令行逐个相同
 3. **判断规则** —— `ProgramIdentity`、`AgentSession`、`KillPolicy`、`Verdict`
    - 依赖：步骤 2
-   - 行为：同一个 app 的辅助进程只算一种；100 个 `swift-frontend` 放行；5 种程序拒绝、4 种放行；两个 agent 会话拒绝、一个放行；`herdr` 一个就拒绝；发送者自己的后代与同一会话里兄弟的后代不算，终端里别的窗格算；没权限杀的不算
+   - 行为：同一个 app 的辅助进程只算一种；100 个 `swift-frontend` 放行；5 种程序拒绝、4 种放行；两个 agent 会话拒绝、一个放行；`herdr` 一个就拒绝；同一会话里启动链上任何进程的后代都不算，终端里别的窗格算；没权限杀的不算
    - 验收：`swift test` → 退出码 0，每条行为一项
    - 证据：单元测试「What is too much」「What a command would do」8 项通过
 4. **后台服务与启动层** —— `daemon`、`LaunchGuard`、`GuardConfiguration`、检查程序与脚本
@@ -391,6 +391,6 @@ C2. **检查点：装到 Ultra 上** —— 依赖：步骤 7
 | 2026-12-23 | 否掉「包一层假的 `pkill`」 | 写绝对路径就绕过去了，别的语言发的信号也看不到 |
 | 2026-12-23 | 临时签名，不用 Developer ID | 实测没有描述文件的 Developer ID 签名会被系统拒绝；两台 Mac 都关了 SIP |
 | 2026-12-23 | 用户批准，开始实现 | 在当前会话里逐步做，只提交到本地仓库；步骤前后相依，不并行 |
-| 2026-12-23 | 父进程要在同一个会话里才算自己人 | 终端里直接敲的循环 `kill`，父进程是 `herdr server`，否则所有窗格都会被当成自己人 |
+| 2026-12-23 | 来源与自己人都按同一会话里的整条启动链算，否掉「只算到父进程」 | 只算父进程两头都错：脚本反复跑 `xargs kill` 时每轮都能再杀几种；终端里直接敲的循环 `kill`，父进程是 `herdr server`，所有窗格都成了自己人 |
 | 2026-12-23 | 太大的正则不编译 | 普通用户的一条命令就能让 root 服务吃掉几十 GB 内存 |
 | 2026-12-23 | 规则的数字写 0 表示关掉 | 按字面比较会变成拒绝一切 |

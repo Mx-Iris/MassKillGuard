@@ -93,8 +93,8 @@ struct KillPlanTests {
         // Also what those have started.
         let make = RunningProcess.fixture(50, "/usr/bin/make", parent: 11)
         #expect(try plan([make] + tools(parent: 50)).targets.isEmpty)
-        // The agent above the shell has started more than this one task.
-        #expect(try plan(tools(parent: 10)).verdict == .deny(.manyPrograms(8)))
+        // Also what others in the same session have started.
+        #expect(try plan(tools(parent: 10)).verdict == .allow)
     }
 
     @Test("a program that was replaced while it runs still counts")

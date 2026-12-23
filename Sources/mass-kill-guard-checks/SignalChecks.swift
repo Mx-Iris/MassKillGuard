@@ -43,7 +43,7 @@ let signalChecks: [Check] = [
         defer { try? targets.end() }
         let paths = try targets.alive().compactMap { $0.executablePath?.string }.sorted()
         let starts = paths.map { "\($0) target > /dev/null 2>&1 < /dev/null & children=\"$children $!\"" }.joined(separator: "\n")
-        for ending in ["kill $children", "for p in $children; do /bin/kill $p; done"] {
+        for ending in ["kill $children", "for p in $children; do /bin/kill $p; done", "echo $children | xargs kill", "echo $children | xargs -n1 -P4 /bin/kill"] {
             try shell("\(starts)\n sleep 0.3; \(ending); wait")
             try expectEqual(targets.survivors().count, 8, "processes after \(ending)")
         }

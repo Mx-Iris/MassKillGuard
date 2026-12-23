@@ -115,6 +115,20 @@ public struct ProcessSnapshot: Sendable {
         return ancestors
     }
 
+    /// The process and those that led to it within its session: from a `kill`
+    /// over `xargs` and a script to the shell of the terminal.
+    ///
+    /// What one of these has started is their own, and ending it is tidying up.
+    /// The session is the limit because the parent of that shell is the
+    /// terminal, which has also started all other shells with everything in
+    /// them.
+    public func lineage(of identifier: ProcessIdentifier) -> [ProcessIdentifier] {
+        let session = processesByIdentifier[identifier]?.session
+        return [identifier] + ancestors(of: identifier).prefix { ancestor in
+            ancestor.identifier != .launchd && ancestor.session == session
+        }.map(\.identifier)
+    }
+
     private static func kernelTable() throws -> [kinfo_proc] {
         var name = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
         // Processes can start between the two calls, so try with some room.

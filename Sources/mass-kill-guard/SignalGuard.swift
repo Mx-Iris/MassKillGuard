@@ -12,18 +12,13 @@ struct SignalGuard: Sendable {
         let sender = request.process
         let target = request.event.target
         guard DeadlySignal.numbers.contains(request.event.signal.rawValue),
-              target.processIdentifier != sender.processIdentifier,
+              target.processIdentifier != sender.processIdentifier, target.processIdentifier != .launchd,
               !(sender.isPlatformBinary && SystemService.contains(sender.executable.path)),
               Self.mayEnd(target.auditToken, by: sender.auditToken) else {
             return .allow
         }
-        // The parent only has a part in it within the same session: the shell of
-        // a terminal has its own, and its parent holds all other shells too.
-        let parent = sender.parentAuditToken.map(\.processIdentifier).flatMap { parent in
-            parent.isInSession(of: sender.processIdentifier) ? parent : nil
-        }
-        guard !Family(of: sender.processIdentifier, parent: parent, isSameSession: true)
-            .contains(ancestors: target.processIdentifier.currentAncestors()) else {
+        let lineage = sender.processIdentifier.currentLineage()
+        guard !target.processIdentifier.currentAncestors().contains(where: Set(lineage).contains) else {
             return .allow
         }
 
@@ -35,8 +30,8 @@ struct SignalGuard: Sendable {
         )
         // A service that starts a program for somebody is not behind what the
         // program does.
-        let sources = [sender.processIdentifier] + [parent].compactMap(\.self).filter { parent in
-            parent.rawValue > 1 && (try? parent.executablePath()).map { !SystemService.contains($0) } ?? false
+        let sources = [sender.processIdentifier] + lineage.dropFirst().filter { ancestor in
+            (try? ancestor.executablePath()).map { !SystemService.contains($0) } ?? true
         }
         let (verdict, targets) = context.add(killTarget, from: sources, policy: configuration.policy)
         guard case .deny(let reason) = verdict else {
@@ -45,7 +40,9 @@ struct SignalGuard: Sendable {
 
         let isEnforcing = configuration.signalMode == .enforce
         if isEnforcing, context.pass.use() {
-            sources.forEach(context.exempt)
+            for source in sources {
+                context.exempt(source, hasBegun: true)
+            }
             report(sender, sources: sources, targets: targets, reason: reason, outcome: .allowed)
             return .allow
         }

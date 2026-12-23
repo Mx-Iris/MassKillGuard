@@ -34,8 +34,8 @@ final class GuardContext: Sendable {
     }
 
     /// Lets all signals of a process through until it is quiet.
-    func exempt(_ source: ProcessIdentifier) {
-        window.withLock { $0.exempt(source, at: Self.now) }
+    func exempt(_ source: ProcessIdentifier, hasBegun: Bool = false) {
+        window.withLock { $0.exempt(source, at: Self.now, hasBegun: hasBegun) }
     }
 
     /// Writes an event down, and tells the user when something was stopped.

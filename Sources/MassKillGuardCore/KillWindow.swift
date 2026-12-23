@@ -6,8 +6,8 @@ public import ProcessInformationCore
 /// are put together. Once a source has gone too far, everything new it aims at
 /// is spared until it has been quiet for the length of the window.
 public struct KillWindow: Sendable {
-    /// Who a signal is put down to: the process that sends it, and the parent
-    /// of that process, because a loop may start a new `kill` for each target.
+    /// Who a signal is put down to: the process that sends it and those that
+    /// led to it, because a loop may start new programs for each target.
     public typealias Source = ProcessIdentifier
 
     private struct Activity {
@@ -85,7 +85,10 @@ public struct KillWindow: Sendable {
 
     /// Lets everything from a source through until it has been quiet for the
     /// length of the window.
-    public mutating func exempt(_ source: Source, at time: Double) {
-        activities[source] = Activity(lastTime: time, isExempt: true)
+    ///
+    /// - Parameter hasBegun: Whether it is sending signals already. Otherwise it
+    ///   gets some time until the first one.
+    public mutating func exempt(_ source: Source, at time: Double, hasBegun: Bool = false) {
+        activities[source] = Activity(lastTime: time, isExempt: true, hasBegun: hasBegun)
     }
 }

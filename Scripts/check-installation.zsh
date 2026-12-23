@@ -36,8 +36,8 @@ expect 'an ordinary user cannot replace the program' '! touch /Library/Privilege
 expect 'a service that ends comes back' 'old=$(sudo launchctl print system/local.mass-kill-guard | awk "/pid = /{print \$3}"); sudo kill -KILL $old; sleep 12; new=$(sudo launchctl print system/local.mass-kill-guard | awk "/pid = /{print \$3}"); [[ -n $new && $new != $old ]] && mass-kill-guard status'
 expect 'enforcing survives' 'sudo mass-kill-guard enforce && mass-kill-guard status | grep -q "signals: enforcing"'
 if $restarts; then
-    ssh $connection $host 'sudo launchctl reboot logout' > /dev/null 2>&1
-    expect 'logging out works while signals are stopped' 'for i in {1..30}; do [[ $(stat -f %Su /dev/console) == root ]] && exit 0; pgrep -x Finder > /dev/null || exit 0; sleep 1; done; exit 1'
+    # The machine logs in again by itself, so a new Finder tells that somebody was logged out.
+    expect 'logging out works while signals are stopped' 'old=$(pgrep -x Finder); sudo launchctl asuser $(id -u) sudo -n -u $(whoami) launchctl reboot logout; for i in {1..40}; do new=$(pgrep -x Finder); [[ -n $new && $new != $old ]] && exit 0; sleep 1; done; exit 1'
     ssh $connection $host 'sudo shutdown -r now' > /dev/null 2>&1
     sleep 15
     for attempt in {1..60}; do ssh $connection $host '/usr/local/bin/mass-kill-guard status' > /dev/null 2>&1 && break; sleep 2; done

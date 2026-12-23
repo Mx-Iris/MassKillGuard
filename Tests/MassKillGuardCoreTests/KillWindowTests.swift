@@ -24,6 +24,23 @@ struct KillWindowTests {
         #expect(verdicts.dropFirst(4).allSatisfy { $0 != .allow })
     }
 
+    @Test("trying again with new programs does not help, the script is the same")
+    func script() {
+        var window = KillWindow()
+        var survivors = Set(0 ..< 40)
+        for round in 0 ..< 10 {
+            for index in survivors.sorted() {
+                // A new kill and a new xargs in each round.
+                let sources = [pid_t(100 + round), pid_t(200 + round), 50].map(ProcessIdentifier.init(rawValue:))
+                let time = Double(round) * 0.5
+                if window.verdict(adding: target(index, program: index % 8), from: sources, at: time, policy: policy).verdict == .allow {
+                    survivors.remove(index)
+                }
+            }
+        }
+        #expect(survivors.count == 36)
+    }
+
     @Test("a new process for each signal does not help, the parent is the same")
     func parent() {
         var window = KillWindow()
@@ -95,6 +112,14 @@ struct KillWindowTests {
         _ = window.verdict(adding: target(0), from: [60], at: 5, policy: policy)
         let verdicts = (0 ..< 10).map { window.verdict(adding: target($0), from: [50], at: 10, policy: policy).verdict }
         #expect(verdicts.allSatisfy { $0 == .allow })
+    }
+
+    @Test("an exemption in the middle of a series ends with it")
+    func exemptionThatHasBegun() {
+        var window = KillWindow()
+        window.exempt(50, at: 0, hasBegun: true)
+        let verdicts = (0 ..< 10).map { window.verdict(adding: target($0), from: [50], at: 5, policy: policy).verdict }
+        #expect(verdicts.last != .allow)
     }
 
     @Test("quiet sources are forgotten")

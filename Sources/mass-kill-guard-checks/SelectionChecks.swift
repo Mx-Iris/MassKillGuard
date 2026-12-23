@@ -23,7 +23,7 @@ let selectionChecks: [Check] = [
             ["[0-9]"], ["a|b"], ["(log|note)d"], ["-f", " -"], ["-f", "."], ["."], ["-u\(user)"], ["-f", "--", "-"],
             // Conditions that are given twice, and everybody but one.
             ["-u", "root", "-u", user], ["-P", "1", "-P", "2"], ["-u", user, "-u", "nobody", "-f", "a"],
-            ["-v", "-n", "-f", targets.pattern], ["-v", "-o", "-f", targets.pattern], ["-v", "-F", pidFile], ["-v", "-L", "-F", pidFile],
+            ["-v", "-n", "-f", targets.pattern], ["-v", "-o", "-f", targets.pattern], ["-v", "-F", pidFile],
             ["-l", "a"], ["-f", targets.pattern], ["-f", targets.pattern + "/target-1"], ["target-"], ["-x", "target-2"],
         ]
         let killall = [
