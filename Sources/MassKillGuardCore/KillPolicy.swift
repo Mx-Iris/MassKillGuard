@@ -1,0 +1,130 @@
+public import ProcessInformationCore
+public import System
+
+/// Processes that count as one program: everything in an app, or everything
+/// that runs the same executable.
+public struct ProgramIdentity: Hashable, Sendable, CustomStringConvertible {
+    /// The app or the executable.
+    public var path: FilePath
+
+    /// Finds the outermost app around an executable.
+    public init(executablePath: FilePath) {
+        var path = FilePath(root: executablePath.root)
+        for component in executablePath.components {
+            path.append(component)
+            if component.extension == "app" {
+                self.path = path
+                return
+            }
+        }
+        self.path = executablePath
+    }
+
+    public var description: String {
+        path.string
+    }
+}
+
+/// A conversation with an agent, which dies with its process.
+public enum AgentSession: Hashable, Sendable {
+    /// All that runs in one pane of herdr.
+    case pane(String)
+    /// An agent somewhere else.
+    case process(ProcessIdentifier)
+}
+
+/// A process that is about to end.
+public struct KillTarget: Hashable, Sendable {
+    public var process: ProcessIdentifier
+    public var program: ProgramIdentity
+    public var agentSession: AgentSession?
+
+    /// Whether ending this one alone is too much.
+    public var isProtected: Bool
+
+    /// Creates a target.
+    public init(
+        process: ProcessIdentifier, program: ProgramIdentity, agentSession: AgentSession? = nil, isProtected: Bool = false
+    ) {
+        self.process = process
+        self.program = program
+        self.agentSession = agentSession
+        self.isProtected = isProtected
+    }
+}
+
+/// How much may end at once.
+public struct KillPolicy: Codable, Equatable, Sendable {
+    /// Ending this many different programs is too much.
+    public var programLimit: Int
+
+    /// Ending this many different conversations with agents is too much.
+    public var agentSessionLimit: Int
+
+    /// Signals of one source count together when they are this close.
+    public var windowSeconds: Double
+
+    /// The programs that hold a conversation.
+    public var agentProgramNames: Set<String>
+
+    /// The programs that nobody should end by accident, as the arguments they
+    /// run with. `herdr server` holds all panes with everything in them.
+    public var protectedCommands: [[String]]
+
+    /// Creates a policy.
+    public init(
+        programLimit: Int = 5, agentSessionLimit: Int = 2, windowSeconds: Double = 1,
+        agentProgramNames: Set<String> = ["claude", "codex", "agy"], protectedCommands: [[String]] = [["herdr", "server"]]
+    ) {
+        self.programLimit = programLimit
+        self.agentSessionLimit = agentSessionLimit
+        self.windowSeconds = windowSeconds
+        self.agentProgramNames = agentProgramNames
+        self.protectedCommands = protectedCommands
+    }
+
+    /// Describes a process as a target.
+    public func target(
+        _ process: ProcessIdentifier, executablePath: FilePath, arguments: [String], herdrPane: String?
+    ) -> KillTarget {
+        let programName = arguments.first.flatMap { FilePath($0).lastComponent?.string }
+        let isAgent = programName.map(agentProgramNames.contains) ?? false
+        let command = [programName].compactMap(\.self) + arguments.dropFirst()
+        return KillTarget(
+            process: process,
+            program: ProgramIdentity(executablePath: executablePath),
+            agentSession: isAgent ? herdrPane.map(AgentSession.pane) ?? .process(process) : nil,
+            isProtected: protectedCommands.contains { !$0.isEmpty && command.starts(with: $0) }
+        )
+    }
+
+    /// Whether these processes may end together.
+    public func verdict(ending targets: some Sequence<KillTarget>) -> Verdict {
+        let targets = Array(targets)
+        if let protected = targets.first(where: \.isProtected) {
+            return .deny(.protectedProgram(protected.program))
+        }
+        let sessionCount = Set(targets.compactMap(\.agentSession)).count
+        if sessionCount >= agentSessionLimit {
+            return .deny(.severalAgentSessions(sessionCount))
+        }
+        let programCount = Set(targets.map(\.program)).count
+        if programCount >= programLimit {
+            return .deny(.manyPrograms(programCount))
+        }
+        return .allow
+    }
+}
+
+/// Whether a kill may go ahead.
+public enum Verdict: Equatable, Sendable {
+    case allow
+    case deny(Reason)
+
+    /// What is too much about it.
+    public enum Reason: Equatable, Sendable {
+        case manyPrograms(Int)
+        case severalAgentSessions(Int)
+        case protectedProgram(ProgramIdentity)
+    }
+}

@@ -1,0 +1,57 @@
+// swift-tools-version: 6.2
+
+import PackageDescription
+
+let swiftSettings: [SwiftSetting] = [
+    .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+    .enableUpcomingFeature("InternalImportsByDefault"),
+    .enableUpcomingFeature("MemberImportVisibility"),
+    .enableUpcomingFeature("ExistentialAny"),
+]
+
+let processInformationCore: Target.Dependency = .product(name: "ProcessInformationCore", package: "swift-proc")
+
+let package = Package(
+    name: "MassKillGuard",
+    platforms: [
+        .macOS(.v26),
+    ],
+    products: [
+        .executable(name: "mass-kill-guard", targets: ["mass-kill-guard"]),
+    ],
+    dependencies: [
+        // Not published yet, so this is where it lives on the author's Macs.
+        .package(path: "/Volumes/Repositories/Private/Personal/Library/macOS/swift-endpoint-security"),
+        .package(url: "https://github.com/Mx-Iris/swift-proc.git", from: "0.1.0"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
+    ],
+    targets: [
+        // What a kill would do and whether that is too much. Needs no root and
+        // knows nothing about Endpoint Security.
+        .target(
+            name: "MassKillGuardCore",
+            dependencies: [processInformationCore],
+            swiftSettings: swiftSettings
+        ),
+        .executableTarget(
+            name: "mass-kill-guard",
+            dependencies: [
+                "MassKillGuardCore",
+                .product(name: "EndpointSecurityEvents", package: "swift-endpoint-security"),
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+        .target(
+            name: "TestingSupport",
+            dependencies: ["MassKillGuardCore", processInformationCore],
+            path: "Tests/TestingSupport",
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "MassKillGuardCoreTests",
+            dependencies: ["MassKillGuardCore", "TestingSupport"],
+            swiftSettings: swiftSettings
+        ),
+    ]
+)

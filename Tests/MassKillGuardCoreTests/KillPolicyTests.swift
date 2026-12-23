@@ -1,0 +1,103 @@
+import Darwin
+@testable import MassKillGuardCore
+import ProcessInformationCore
+import System
+import TestingSupport
+import Testing
+
+@Suite("What is too much")
+struct KillPolicyTests {
+    private let policy = KillPolicy()
+
+    @Test("everything in an app is one program, everything else its executable", arguments: [
+        ("/Applications/Xcode.app/Contents/MacOS/Xcode", "/Applications/Xcode.app"),
+        ("/Applications/Xcode.app/Contents/Applications/Instruments.app/Contents/MacOS/Instruments", "/Applications/Xcode.app"),
+        ("/usr/bin/tail", "/usr/bin/tail"),
+        ("/opt/my.app.tools/bin/x", "/opt/my.app.tools/bin/x"),
+    ] as [(FilePath, FilePath)])
+    func programs(executable: FilePath, program: FilePath) {
+        #expect(ProgramIdentity(executablePath: executable).path == program)
+    }
+
+    @Test("any number of processes of a few programs may end")
+    func fewPrograms() {
+        let compilers = (0 ..< 100).map { KillTarget.fixture(ProcessIdentifier(rawValue: 100 + $0), "/usr/bin/swift-frontend") }
+        let others = (0 ..< 3).map { KillTarget.fixture(ProcessIdentifier(rawValue: 300 + $0), FilePath("/usr/bin/tool-\($0)")) }
+        #expect(policy.verdict(ending: compilers + others) == .allow)
+        #expect(policy.verdict(ending: []) == .allow)
+    }
+
+    @Test("five different programs are too many")
+    func manyPrograms() {
+        let targets = (0 ..< 5).map { KillTarget.fixture(ProcessIdentifier(rawValue: 100 + $0), FilePath("/usr/bin/tool-\($0)")) }
+        #expect(policy.verdict(ending: targets) == .deny(.manyPrograms(5)))
+        #expect(policy.verdict(ending: targets.dropLast()) == .allow)
+    }
+
+    private func target(_ identifier: ProcessIdentifier, _ arguments: String..., pane: String? = nil) -> KillTarget {
+        policy.target(identifier, executablePath: "/opt/bin/any", arguments: arguments, herdrPane: pane)
+    }
+
+    @Test("one conversation with an agent may end, two may not")
+    func agentSessions() {
+        let first = target(10, "/Users/someone/.local/bin/claude", "--resume", pane: "w1:p1")
+        let sameSession = target(11, "claude", pane: "w1:p1")
+        let second = target(12, "codex", pane: "w1:p2")
+        #expect(policy.verdict(ending: [first, sameSession]) == .allow)
+        #expect(policy.verdict(ending: [first, second]) == .deny(.severalAgentSessions(2)))
+        // Without herdr every agent is a conversation of its own.
+        #expect(policy.verdict(ending: [target(13, "claude"), target(14, "claude")]) == .deny(.severalAgentSessions(2)))
+        #expect(policy.verdict(ending: [target(15, "claudette"), target(16, "claudette")]) == .allow)
+    }
+
+    @Test("the server of herdr holds all sessions, a client does not")
+    func herdrServer() {
+        #expect(policy.verdict(ending: [target(10, "/opt/homebrew/bin/herdr", "server")]) != .allow)
+        #expect(policy.verdict(ending: [target(10, "herdr")]) == .allow)
+    }
+}
+
+@Suite("What a command would do")
+struct KillPlanTests {
+    private func plan(_ others: [RunningProcess], user: UInt32 = 501) throws -> KillPlan {
+        let snapshot = ProcessSnapshot([
+            .fixture(1, "/sbin/launchd", parent: 0, user: 0),
+            .fixture(10, "claude", pane: "w1:p1"),
+            .fixture(11, "/bin/zsh", "-c", "script", parent: 10, user: user),
+            .fixture(12, "pkill", parent: 11, user: user),
+        ] + others)
+        let command = try #require(KillCommand(tool: .pkill, arguments: ["-f", "tool"]))
+        return try #require(KillPlan(command, runBy: 12, in: snapshot, policy: KillPolicy()))
+    }
+
+    private func tools(parent: ProcessIdentifier, user: UInt32 = 501) -> [RunningProcess] {
+        (0 ..< 8).map { .fixture(ProcessIdentifier(rawValue: 100 + $0), "/usr/bin/tool-\($0)", parent: parent, user: user) }
+    }
+
+    @Test("ending many programs of others is denied")
+    func strangers() throws {
+        #expect(try plan(tools(parent: 1)).verdict == .deny(.manyPrograms(8)))
+    }
+
+    @Test("ending what the same shell has started is tidying up")
+    func family() throws {
+        #expect(try plan(tools(parent: 11)).verdict == .allow)
+        // Also what those have started.
+        let make = RunningProcess.fixture(50, "/usr/bin/make", parent: 11)
+        #expect(try plan([make] + tools(parent: 50)).targets.isEmpty)
+        // The agent above the shell has started more than this one task.
+        #expect(try plan(tools(parent: 10)).verdict == .deny(.manyPrograms(8)))
+    }
+
+    @Test("processes that the user cannot end do not count")
+    func otherUsers() throws {
+        #expect(try plan(tools(parent: 1, user: 0)).targets.isEmpty)
+        #expect(try plan(tools(parent: 1, user: 502), user: 0).verdict == .deny(.manyPrograms(8)))
+    }
+}
+
+extension RunningProcess {
+    fileprivate static func fixture(_ identifier: ProcessIdentifier, _ program: String, pane: String) -> RunningProcess {
+        .fixture(identifier, program, herdrPane: pane)
+    }
+}

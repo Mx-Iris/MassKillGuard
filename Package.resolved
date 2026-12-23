@@ -1,0 +1,24 @@
+{
+  "originHash" : "cd3eeb84b04b60fb405873eb1829f65844b19d6a5aba96187bcbf3c147f4d776",
+  "pins" : [
+    {
+      "identity" : "swift-argument-parser",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-argument-parser.git",
+      "state" : {
+        "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
+        "version" : "1.8.2"
+      }
+    },
+    {
+      "identity" : "swift-proc",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Mx-Iris/swift-proc.git",
+      "state" : {
+        "revision" : "7d7b4ca19b4b76390a3dd5566c092a78f8c2eeb3",
+        "version" : "0.1.0"
+      }
+    }
+  ],
+  "version" : 3
+}

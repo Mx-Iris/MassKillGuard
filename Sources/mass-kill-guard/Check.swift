@@ -1,0 +1,48 @@
+import ArgumentParser
+import MassKillGuardCore
+import ProcessInformationCore
+import System
+
+/// Tells what a command would end, without running it.
+struct Check: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Shows whom a pkill or killall would end, without running it.",
+        usage: "mass-kill-guard check [--list] pkill <arguments>"
+    )
+
+    @Flag(help: "Print only the process identifiers.")
+    var list = false
+
+    @Argument(parsing: .captureForPassthrough, help: "The command, beginning with pkill or killall.")
+    var command: [String]
+
+    func run() throws {
+        guard let name = command.first.flatMap({ FilePath($0).lastComponent?.string }), let tool = KillCommand.Tool(rawValue: name) else {
+            throw ValidationError("The command has to begin with pkill or killall.")
+        }
+        guard let killCommand = KillCommand(tool: tool, arguments: Array(command.dropFirst())) else {
+            print(list ? "" : "harmless: it does not end several processes at once", terminator: list ? "" : "\n")
+            return
+        }
+        let snapshot = try ProcessSnapshot.current()
+        if list {
+            let processes = killCommand.selection.processes(in: snapshot, pickedBy: .current) ?? []
+            print(processes.map(\.identifier.rawValue).sorted().map(String.init).joined(separator: "\n"))
+            return
+        }
+        guard let plan = KillPlan(killCommand, runBy: .current, in: snapshot, policy: KillPolicy()) else {
+            print("harmless: a pattern is not a valid regular expression")
+            return
+        }
+        let programs = Dictionary(grouping: plan.targets, by: \.program).sorted { ($1.value.count, $0.key.description) < ($0.value.count, $1.key.description) }
+        let summary = "ends \(plan.targets.count) processes of \(programs.count) programs"
+        print(plan.verdict == .allow ? "would be allowed: \(summary)" : "would be denied: \(summary)")
+        for (program, targets) in programs.prefix(20) {
+            print("  \(targets.count)\t\(program)")
+        }
+        if !killCommand.misplacedOptions.isEmpty {
+            let options = killCommand.misplacedOptions.joined(separator: " ")
+            print("\(name) searches for \(options) too: it reads no options after the first pattern")
+        }
+    }
+}
