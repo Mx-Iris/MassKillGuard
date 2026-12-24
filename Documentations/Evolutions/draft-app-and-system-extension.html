@@ -558,8 +558,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <span class="token-comment">/// What the extension tells every app that is connected.</span>
 <span class="token-keyword">@objc public protocol</span> <span class="token-type">GuardObserverProtocol</span> {
-    <span class="token-comment">/// `event` is a `LoggedEvent`. Replies whether the user was notified.</span>
-    <span class="token-keyword">func</span> eventDidOccur(_ event: <span class="token-type">Data</span>, reply: <span class="token-keyword">@escaping @Sendable</span> (<span class="token-type">Bool</span>) -&gt; <span class="token-type">Void</span>)
+    <span class="token-comment">/// `event` is a `LoggedEvent`. Replies whether the user was notified.
+    /// `shouldNotify` is false when the same source was mentioned just before.</span>
+    <span class="token-keyword">func</span> eventDidOccur(_ event: <span class="token-type">Data</span>, shouldNotify: <span class="token-type">Bool</span>, reply: <span class="token-keyword">@escaping @Sendable</span> (<span class="token-type">Bool</span>) -&gt; <span class="token-type">Void</span>)
     <span class="token-comment">/// `status` is a `GuardStatus`.</span>
     <span class="token-keyword">func</span> statusDidChange(_ status: <span class="token-type">Data</span>)
 }
@@ -585,7 +586,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     /// started as one. Call it first in `main`.</span>
     <span class="token-keyword">public static func</span> runWorkerIfNeeded()
 
-    <span class="token-keyword">public init</span>(paths: <span class="token-type">GuardPaths</span>) <span class="token-keyword">throws</span>
+    <span class="token-comment">/// With a listener, apps can connect.</span>
+    <span class="token-keyword">public init</span>(paths: <span class="token-type">GuardPaths</span>, listener: <span class="token-type">NSXPCListener</span>? = <span class="token-keyword">nil</span>, build: <span class="token-type">String</span> = <span class="token-string">""</span>) <span class="token-keyword">throws</span>
 }
 
 <span class="token-comment">/// A time in which nothing is stopped, only written down.</span>
@@ -612,7 +614,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <span class="token-string">"allow-root"</span>: <span class="token-keyword">false</span>, <span class="token-string">"session-owner"</span>: <span class="token-keyword">false</span>,
     <span class="token-string">"shared"</span>: <span class="token-keyword">false</span>, <span class="token-string">"timeout"</span>: <span class="token-number">0</span>,
 ]</code></pre>
-<p>核验在扩展里做：<code>AuthorizationCreateFromExternalForm</code>，再以 <code>[.extendRights, .interactionAllowed]</code> 调 <code>AuthorizationCopyRights</code>，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程。</p>
+<p>核验在扩展里做：<code>AuthorizationCreateFromExternalForm</code>，先不带标志问一次，已经有权的一律拒绝（有办法做出不过期的凭据），再以 <code>[.extendRights, .destroyRights, .interactionAllowed]</code> 调 <code>AuthorizationCopyRights</code>，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程；已有一个密码框开着时，新的请求立刻被拒。</p>
     </div>
   </details>
   <details>
@@ -716,7 +718,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>14 条，最近一条：「不带凭据请求放行」的实测从步骤 3 挪到步骤 4</summary>
+    <summary>15 条，最近一条：不防「假的 app 谎称已经通知」</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -736,6 +738,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-24</td><td>Interface 与 Engine 用 <code>public</code>，不用 <code>package</code></td><td>Xcode 工程里的 app 与扩展不在包里，看不到 <code>package</code> 声明；Core 本来就是 <code>public</code></td></tr>
         <tr><td class="numeric">2026-12-24</td><td>暂停中循环 <code>kill</code> 不整批豁免，每个信号都重新看暂停</td><td>豁免了的话，一个不停的循环在暂停结束后永远拦不住</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>「不带凭据请求放行」的实测从步骤 3 挪到步骤 4</td><td>对外的服务要由系统注册，装成扩展之前没有人连得上</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>不防「假的 app 谎称已经通知」</td><td>agent 与用户是同一个登录用户，分不出来；被压下的只是通知，拦截与日志不受影响</td></tr>
       </tbody>
     </table>
     </div>

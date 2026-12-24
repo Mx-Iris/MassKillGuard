@@ -299,7 +299,8 @@
 /// What the extension tells every app that is connected.
 @objc public protocol GuardObserverProtocol {
     /// `event` is a `LoggedEvent`. Replies whether the user was notified.
-    func eventDidOccur(_ event: Data, reply: @escaping @Sendable (Bool) -> Void)
+    /// `shouldNotify` is false when the same source was mentioned just before.
+    func eventDidOccur(_ event: Data, shouldNotify: Bool, reply: @escaping @Sendable (Bool) -> Void)
     /// `status` is a `GuardStatus`.
     func statusDidChange(_ status: Data)
 }
@@ -325,7 +326,8 @@ public final class GuardEngine: Sendable {
     /// started as one. Call it first in `main`.
     public static func runWorkerIfNeeded()
 
-    public init(paths: GuardPaths) throws
+    /// With a listener, apps can connect.
+    public init(paths: GuardPaths, listener: NSXPCListener? = nil, build: String = "") throws
 }
 
 /// A time in which nothing is stopped, only written down.
@@ -354,7 +356,7 @@ public struct Pause: Sendable {
 ]
 ```
 
-核验在扩展里做：`AuthorizationCreateFromExternalForm`，再以 `[.extendRights, .interactionAllowed]` 调 `AuthorizationCopyRights`，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程。
+核验在扩展里做：`AuthorizationCreateFromExternalForm`，先不带标志问一次，已经有权的一律拒绝（有办法做出不过期的凭据），再以 `[.extendRights, .destroyRights, .interactionAllowed]` 调 `AuthorizationCopyRights`，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程；已有一个密码框开着时，新的请求立刻被拒。
 
 签名由 `install.sh` 做，不交给 Xcode：没有团队时，Xcode 拒绝给带受限权限的 target 签名（推测，步骤 4 确认）。工程用 `CODE_SIGNING_ALLOWED=NO` 编译，再由内到外临时签名：`Contents/Frameworks/*` → 扩展（带 `endpoint-security.client`）→ app（带 `system-extension.install`）。版本号用编译时刻，形如 `2026.1224.2105`，app 与扩展相同。
 
@@ -469,3 +471,4 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-24 | Interface 与 Engine 用 `public`，不用 `package` | Xcode 工程里的 app 与扩展不在包里，看不到 `package` 声明；Core 本来就是 `public` |
 | 2026-12-24 | 暂停中循环 `kill` 不整批豁免，每个信号都重新看暂停 | 豁免了的话，一个不停的循环在暂停结束后永远拦不住 |
 | 2026-12-24 | 「不带凭据请求放行」的实测从步骤 3 挪到步骤 4 | 对外的服务要由系统注册，装成扩展之前没有人连得上 |
+| 2026-12-24 | 不防「假的 app 谎称已经通知」 | agent 与用户是同一个登录用户，分不出来；被压下的只是通知，拦截与日志不受影响 |
