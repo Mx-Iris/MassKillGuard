@@ -106,17 +106,21 @@ struct GuardRequestTests {
     @Test("as long as nobody knows whether the extension runs, there is no password dialog to wait for")
     func beforeTheFirstAnswer() async throws {
         let fake = FakeExtension(isAnswering: false)
+        fake.askForPassword()
         let fixture = try ModelFixture(open: fake.connection)
         fixture.model.start()
-        let request = Task { try await fixture.model.perform(.allowNextKill) }
+        let request = Task {
+            await Result { try await fixture.model.perform(.allowNextKill) }
+        }
         #expect(await eventually { fixture.model.pendingRequest == .allowNextKill })
         #expect(!fixture.model.isWaitingForPassword)
         #expect(fixture.model.remarks.isEmpty)
-        request.cancel()
+
         fake.answer()
-        #expect(await eventually { fixture.model.isWaitingForPassword })
-        fake.crash()
-        _ = await request.result
+        #expect(await eventually { fake.requests.values.count == 1 })
+        #expect(fixture.model.isWaitingForPassword)
+        fake.finishRequests()
+        #expect(try await request.value.get())
     }
 
     @Test("the authorization exists until the extension has replied, and no longer")

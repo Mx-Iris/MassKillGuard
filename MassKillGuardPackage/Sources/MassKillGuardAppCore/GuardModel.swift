@@ -197,18 +197,21 @@ public final class GuardModel {
             let style = Date.FormatStyle(date: .omitted, time: .standard, locale: locale, timeZone: timeZone)
             remarks.append("Next mass kill: allowed until \(nextKillAllowedUntil.formatted(style))")
         }
-        if pendingRequest != nil {
+        if isWaitingForPassword {
             remarks.append("Waiting for the password…")
         }
-        if let settingsProblem {
-            remarks.append(settingsProblem)
+        if status?.configurationProblem != nil {
+            // Why is a long story, which would make the menu very wide. The settings
+            // window has room for it.
+            remarks.append("The settings file is damaged, so the standard ones apply")
         }
         return remarks
     }
 
-    /// Why the settings of the user do not apply, if they do not.
-    public var settingsProblem: String? {
-        status?.configurationProblem.map { "The standard settings apply: \($0)" }
+    /// Whether a password dialog for this app can be open. Right after the start a
+    /// request waits until it is known whether the extension runs.
+    public var isWaitingForPassword: Bool {
+        pendingRequest != nil && state != nil
     }
 
     /// How long ago an event was.

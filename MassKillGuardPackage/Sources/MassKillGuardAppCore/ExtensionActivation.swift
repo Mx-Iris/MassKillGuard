@@ -27,13 +27,17 @@ public struct ExtensionActivation: Equatable, Sendable {
         /// `nil` when it has none that can be understood.
         public var version: ExtensionVersion?
         public var isEnabled: Bool
+        /// Whether the user has never allowed it. Otherwise one that is not enabled
+        /// was turned off by them.
+        public var isAwaitingApproval: Bool
         /// Whether it stays only until the Mac is restarted.
         public var isUninstalling: Bool
 
         /// Creates a description of a copy.
-        public init(version: ExtensionVersion?, isEnabled: Bool, isUninstalling: Bool = false) {
+        public init(version: ExtensionVersion?, isEnabled: Bool, isAwaitingApproval: Bool = false, isUninstalling: Bool = false) {
             self.version = version
             self.isEnabled = isEnabled
+            self.isAwaitingApproval = isAwaitingApproval
             self.isUninstalling = isUninstalling
         }
     }
@@ -118,6 +122,14 @@ public struct ExtensionActivation: Equatable, Sendable {
                 state = .notInstalled
                 return false
             }
+            // Turning it off in System Settings is how to do without the guard for
+            // longer. Asking for it each time the app is opened would work against
+            // that.
+            let turnedOffVersion = copies.filter { !$0.isEnabled && !$0.isAwaitingApproval && !$0.isUninstalling }.compactMap(\.version).max()
+            if activeVersion == nil, let turnedOffVersion, turnedOffVersion >= bundledVersion {
+                state = .waitingForApproval
+                return false
+            }
             state = .activating
             return true
         }
@@ -177,8 +189,12 @@ public struct ExtensionActivation: Equatable, Sendable {
 
     // MARK: - Removing
 
+    /// Counts as a removal already, because the app can end before the system has
+    /// answered. That does no harm when it comes to nothing: an extension that is
+    /// active is never installed again anyway.
     public mutating func removalHasBegun() {
         isRemoving = true
+        removedVersion = bundledVersion
     }
 
     public mutating func removalHasFinished(needsRestart: Bool) -> Removal {
@@ -199,8 +215,10 @@ public struct ExtensionActivation: Equatable, Sendable {
         case .notFound:
             return .failed(reason: "This copy of the app has no extension.")
         case .cancelled:
+            removedVersion = nil
             return .failed(reason: "The request was cancelled.")
         case .other(let reason):
+            removedVersion = nil
             return .failed(reason: reason)
         }
     }

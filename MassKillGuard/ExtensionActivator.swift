@@ -46,7 +46,7 @@ final class ExtensionActivator: NSObject {
     /// removed it before.
     func install() {
         activation.forgetRemoval()
-        UserDefaults.standard.removeObject(forKey: Self.removedVersionKey)
+        rememberRemoval()
         activateIfNeeded()
     }
 
@@ -86,13 +86,21 @@ final class ExtensionActivator: NSObject {
             removalContinuations.append(continuation)
             if removalContinuations.count == 1 {
                 activation.removalHasBegun()
+                rememberRemoval()
                 submit(.deactivationRequest(forExtensionWithIdentifier: GuardService.name, queue: .main), for: .remove)
             }
         }
+        rememberRemoval()
+        return removal
+    }
+
+    /// Keeps what the user has removed for the next time the app is opened.
+    private func rememberRemoval() {
         if let version = activation.removedVersion {
             UserDefaults.standard.set(version.description, forKey: Self.removedVersionKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.removedVersionKey)
         }
-        return removal
     }
 
     // MARK: - Requests
@@ -143,7 +151,8 @@ extension ExtensionActivator: OSSystemExtensionRequestDelegate {
         }
         let copies = properties.map { copy in
             ExtensionActivation.InstalledCopy(
-                version: ExtensionVersion(copy.bundleVersion), isEnabled: copy.isEnabled, isUninstalling: copy.isUninstalling
+                version: ExtensionVersion(copy.bundleVersion), isEnabled: copy.isEnabled,
+                isAwaitingApproval: copy.isAwaitingUserApproval, isUninstalling: copy.isUninstalling
             )
         }
         #log(.default, "the system has \(String(describing: copies), privacy: .public)")

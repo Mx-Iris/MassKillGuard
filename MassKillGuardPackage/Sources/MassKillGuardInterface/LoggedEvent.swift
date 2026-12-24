@@ -55,10 +55,21 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
 
     /// The command about as one would type it, not longer than fits a notification.
     public var shortCommand: String {
-        let command = Self.showingControlCharacters(
-            in: commandLine.map { $0.contains(" ") || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
-        )
-        return command.count > 120 ? command.prefix(119) + "…" : command
+        let limit = 120
+        var parts: [String] = []
+        var length = 0
+        // Lists and menus ask for this again and again, and an argument can have a
+        // megabyte. So this stops as soon as there is too much.
+        for argument in commandLine {
+            guard length <= limit + 1 else {
+                break
+            }
+            let beginning = argument.prefix(limit + 1)
+            parts.append(argument.isEmpty || argument.utf8.contains(UInt8(ascii: " ")) ? "'\(beginning)'" : String(beginning))
+            length += beginning.count + 1
+        }
+        let command = Self.showingControlCharacters(in: parts.joined(separator: " "))
+        return command.count > limit ? command.prefix(limit - 1) + "…" : command
     }
 
     /// The whole command, quoted so that a shell takes it apart the same way. A

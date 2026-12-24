@@ -104,16 +104,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
-        // Nobody can close the password dialog, and it would do nothing any more.
-        // Whoever logs out loses it anyway.
-        guard guardModel.pendingRequest != nil, !Self.isEndedBySystem else {
+        // Nobody can close the password dialog. Whoever logs out loses it anyway.
+        let isWaiting = guardModel.isWaitingForPassword || extensionActivator.activation.isRemoving
+        guard isWaiting, !Self.isEndedBySystem else {
             return .terminateNow
         }
         let alert = NSAlert()
         alert.messageText = "A password dialog is still open"
         alert.informativeText = """
-        It stays open when you quit, but entering the password does nothing then. Answer or close it first, or quit and close \
-        it afterwards.
+        It stays open when you quit, and nothing would tell you what has come of it. Answer or close it first, or quit and \
+        close it afterwards.
         """
         var quitsAnyway = false
         alert.addAction(NSAlertAction(title: "Quit Anyway", style: .default) { _ in quitsAnyway = true })
