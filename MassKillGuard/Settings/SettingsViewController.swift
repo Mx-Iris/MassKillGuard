@@ -191,7 +191,7 @@ final class SettingsViewController: XiblessViewController<NSView> {
         }
 
         _ = addRow(titles[0], signalModePopUp, placement: .leading)
-        _ = addText("Those that pkill and killall send are always stopped.", color: .secondaryLabelColor)
+        _ = addText("pkill and killall are always stopped when they would end too many programs.", color: .secondaryLabelColor)
         endGroup()
         addNumber(titles[1], programLimitField, unit: "programs", field: .programLimit)
         addNumber(nil, sessionLimitField, unit: "agent sessions", field: .agentSessionLimit)

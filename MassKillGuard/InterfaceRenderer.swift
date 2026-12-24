@@ -188,8 +188,8 @@ struct InterfaceRenderer {
                 name: "changed-elsewhere", status: status(.observe), laterStatus: status(.enforce, programLimit: 12), edit: edit
             ),
             SettingsScene(name: "broken-file", status: status(.observe, problem: """
-            /Library/Application Support/MassKillGuard/Configuration.json cannot be understood: dataCorrupted(Swift.DecodingError\
-            .Context(codingPath: [], debugDescription: "The given data was not valid JSON."))
+            /Library/Application Support/MassKillGuard/Configuration.json cannot be understood. The given data was not valid JSON. \
+            Unexpected character '}' around line 4, column 1.
             """)),
             SettingsScene(name: "not-running", loginItem: .needsApproval),
             SettingsScene(name: "waiting", status: status(.observe), pendingRequest: .apply(GuardConfiguration()), edit: edit),

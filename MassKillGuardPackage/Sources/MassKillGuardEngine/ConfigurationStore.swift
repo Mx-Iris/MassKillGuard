@@ -58,8 +58,25 @@ public final class ConfigurationStore: Sendable {
             return try (JSONDecoder().decode(GuardConfiguration.self, from: data), nil)
         } catch {
             #log(.error, "using the standard settings, \(url.path, privacy: .public) is invalid: \(error, privacy: .public)")
-            return (GuardConfiguration(), "\(url.path) cannot be understood: \(error)")
+            return (GuardConfiguration(), "\(url.path) cannot be understood. \(explanation(of: error))")
         }
+    }
+
+    /// Says what is wrong with the file, and where, for whoever has to correct it.
+    private static func explanation(of error: any Error) -> String {
+        let context: DecodingError.Context
+        switch error {
+        case DecodingError.typeMismatch(_, let mismatch): context = mismatch
+        case DecodingError.valueNotFound(_, let missing): context = missing
+        case DecodingError.keyNotFound(_, let missing): context = missing
+        case DecodingError.dataCorrupted(let corruption): context = corruption
+        default: return error.localizedDescription
+        }
+        // For a file that is no JSON at all, this has the line.
+        let detail = (context.underlyingError as NSError?)?.userInfo[NSDebugDescriptionErrorKey] as? String
+        let place = context.codingPath.map(\.stringValue).joined(separator: ".")
+        let parts = [place.isEmpty ? nil : "In \"\(place)\":", context.debugDescription, detail]
+        return parts.compactMap(\.self).joined(separator: " ")
     }
 
     /// Changes the settings in the file.
@@ -74,7 +91,7 @@ public final class ConfigurationStore: Sendable {
             do {
                 configuration = try JSONDecoder().decode(GuardConfiguration.self, from: Data(contentsOf: url))
             } catch {
-                throw InvalidConfiguration(path: url.path, reason: "\(error)")
+                throw InvalidConfiguration(path: url.path, reason: Self.explanation(of: error))
             }
         }
         try change(&configuration)

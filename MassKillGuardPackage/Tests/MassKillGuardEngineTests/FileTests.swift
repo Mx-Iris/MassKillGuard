@@ -54,6 +54,27 @@ struct ConfigurationStoreTests {
         }
         #expect(try Data(contentsOf: directory.paths.configuration) == text)
     }
+
+    @Test("what is wrong with a broken file is told without the names of types", arguments: [
+        (#"{"policy": {"programLimit": 9}"#, "not valid JSON"),
+        (#"{"policy": {"programLimit": "many"}}"#, #"In "policy.programLimit": "#),
+        (#"{"policy": {"protectedCommands": [["herdr"], 5]}}"#, #"In "policy.protectedCommands."#),
+        (#"{"signalMode": "sometimes"}"#, #"In "signalMode": "#),
+    ])
+    func explanation(text: String, part: String) throws {
+        let directory = try TemporaryDirectory()
+        try directory.paths.configuration.write(Data(text.utf8))
+        let store = ConfigurationStore(url: directory.paths.configuration)
+        let problem = try #require(store.problem)
+        #expect(problem.hasPrefix(directory.paths.configuration.path + " cannot be understood. "))
+        #expect(problem.contains(part))
+        for name in ["DecodingError", "Context", "codingPath", "Swift."] {
+            #expect(!problem.contains(name))
+        }
+        #expect { try store.update { $0.signalMode = .enforce } } throws: { error in
+            (error as? InvalidConfiguration)?.reason.contains(part) == true
+        }
+    }
 }
 
 @Suite("The log")
