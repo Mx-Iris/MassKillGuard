@@ -429,7 +429,7 @@ while (( $# )); do
         *) print -u2 "unknown option: $1"; exit 64 ;;
     esac
 done
-if $restarts && $uninstalls; then print -u2 "--restart and --uninstall exclude each other"; exit 64; fi
+if $restarts && $uninstalls; then print -u2 "choose one: --restart and --uninstall exclude each other"; exit 64; fi
 connection=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15)
 inside() { # <stage> [<argument> ...]
     ssh $connection $host "$remoteDirectory/check-installation.zsh --inside $*" || result=1

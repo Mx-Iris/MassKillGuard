@@ -43,7 +43,10 @@ while (( $# )); do
     esac
 done
 [[ -d $packageDirectory/Sources/mass-kill-guard-checks ]] || runsChecks=false
-if $checksInstalled && ! $runsChecks; then print -u2 "--installed and --tests-only exclude each other"; exit 64; fi
+# Otherwise nothing would run, which looks as if everything had passed.
+if ! $runsChecks && { ! $runsTests || $checksInstalled; }; then
+    print -u2 "nothing to run: --tests-only leaves out the checks, so it excludes --only and --installed"; exit 64
+fi
 
 staging=$(mktemp -d ${TMPDIR:-/tmp}/mass-kill-guard.XXXXXX)
 connection=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15)

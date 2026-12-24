@@ -83,7 +83,7 @@ public struct ExtensionActivation: Equatable, Sendable {
     /// none.
     ///
     /// When the system does not have it any more, the user has deleted it in System
-    /// Settings, which does not tell the app.
+    /// Settings.
     public private(set) var installedVersion: ExtensionVersion?
     /// Whether the system was asked to remove the extension and has not answered.
     public private(set) var isRemoving = false
@@ -100,6 +100,16 @@ public struct ExtensionActivation: Equatable, Sendable {
         self.removedVersion = removedVersion
         self.installedVersion = installedVersion
         state = bundledVersion == nil ? .notIncluded : .unknown
+    }
+
+    /// Whether the user can have turned the extension off or deleted it since the
+    /// system was asked. When it does not run, ask again then: the switch that the
+    /// user would be sent to can be gone.
+    public var mayBeOutdated: Bool {
+        switch state {
+        case .active, .waitingForApproval: true
+        case .unknown, .notIncluded, .notInstalled, .activating, .needsRestart, .failed: false
+        }
     }
 
     // MARK: - Installing

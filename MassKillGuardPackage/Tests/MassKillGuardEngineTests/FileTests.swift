@@ -210,6 +210,7 @@ struct EventLogTests {
     @Test("the short command has the lines of a script in one", arguments: [
         ("for a in b; do\n    kill $a\ndone", "zsh -c 'for a in b; do kill $a done'"),
         ("kill 1\r\n\r\n\tkill 2\n", "zsh -c 'kill 1 kill 2'"),
+        ("kill 1\n    \nkill 2\n    ", "zsh -c 'kill 1 kill 2'"),
         // Without lines everything counts, for instance for a pattern.
         (" a  b ", "zsh -c ' a  b '"),
         ("\n", "zsh -c ''"),

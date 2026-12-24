@@ -53,11 +53,13 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
         programs.values.reduce(0, +)
     }
 
-    /// The command about as one would type it, not longer than fits a notification.
+    /// The command about as one would type it, in one line and not longer than fits a
+    /// notification.
     public var shortCommand: String {
         let limit = 120
         var parts: [String] = []
         var length = 0
+        var isCut = false
         // Lists and menus ask for this again and again, and an argument can have a
         // megabyte. So this stops as soon as there is too much.
         for argument in commandLine {
@@ -65,11 +67,17 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
                 break
             }
             let beginning = argument.prefix(limit + 1)
-            parts.append(argument.isEmpty || beginning.contains(" ") ? "'\(beginning)'" : String(beginning))
-            length += beginning.count + 1
+            isCut = isCut || beginning.endIndex < argument.endIndex
+            // Agents like to run scripts of several lines. Only what indents a line is
+            // left out, because a pattern can begin with a space.
+            let lines = beginning.split(whereSeparator: \.isNewline)
+            let line = lines.enumerated().map { $0 == 0 ? $1 : $1.drop(while: \.isWhitespace) }
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            parts.append(line.isEmpty || line.contains(" ") ? "'\(line)'" : line)
+            length += line.count + 1
         }
         let command = Self.showingControlCharacters(in: parts.joined(separator: " "))
-        return command.count > limit ? command.prefix(limit - 1) + "…" : command
+        return isCut || command.count > limit ? command.prefix(limit - 1) + "…" : command
     }
 
     /// The whole command, quoted so that a shell takes it apart the same way. A

@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if statusItemController != nil {
             notificationPermissionController.refresh()
             settingsCoordinator.refresh()
-            guardModel.lookForExtension()
+            lookForExtension()
         }
     }
 
@@ -247,13 +247,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showMainWindow() {
-        // Somebody can have turned the extension off since the system was asked.
-        if guardModel.state == .notRunning, case .active = extensionActivator.activation.state {
+        lookForExtension()
+        notificationPermissionController.refresh()
+        mainWindowController.showInFront()
+    }
+
+    /// Finds out at once whether the extension runs by now, and why not.
+    private func lookForExtension() {
+        if guardModel.state == .notRunning, extensionActivator.activation.mayBeOutdated {
             extensionActivator.activateIfNeeded()
         }
         guardModel.lookForExtension()
-        notificationPermissionController.refresh()
-        mainWindowController.showInFront()
     }
 
     private func perform(_ action: SetupModel.Step.Action) {
