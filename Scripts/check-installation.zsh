@@ -288,7 +288,8 @@ nothingRuns() { ! pgrep -fl "^($application|/Library/SystemExtensions/[^ ]*/$ext
 
 noFileIsLeft() {
     local left=()
-    for item in $application $program $link $service $data $HOME/$preferences; do
+    # The last ones are what an interrupted installation leaves behind.
+    for item in $application $program $link $service $data $HOME/$preferences /private/var/db/mass-kill-guard-installation.*(N); do
         [[ ! -e $item && ! -L $item ]] || left+=($item)
     done
     [[ -z $left ]] || { print -l "these are left:" $left; return 1; }

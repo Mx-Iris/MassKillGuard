@@ -127,34 +127,48 @@ checkApplicationIsOurs() {
         || fail "$application is something else, so it stays, and nothing was changed"
 }
 
+# The app is made ready in a directory of its own, where only root can write. An installation that was
+# interrupted can leave one behind.
+holderPrefix=/private/var/db/mass-kill-guard-installation
+holder=
+
+removeHolders() {
+    local holders=($holderPrefix.*(N))
+    (( $#holders == 0 )) || sudo rm -rf $holders
+    holder=
+}
+
 # Puts the app in its place in one step, so that there is never half an app. Everybody who
-# administers the Mac can write to /Applications, so it is made ready where only root can.
+# administers the Mac can write to /Applications, so nothing there stays the way it was looked at.
 placeApplication() { # <app>
-    local holder isPlaced=true
-    holder=$(sudo mktemp -d /private/var/db/mass-kill-guard-installation.XXXXXX)
+    local kept
+    holder=$(sudo mktemp -d $holderPrefix.XXXXXX)
     if [[ $(stat -f %d $holder) != $(stat -f %d ${application:h}) ]] \
         || ! sudo ditto --noacl --noqtn $1 $holder/new.app \
         || ! sudo chown -R root:wheel $holder/new.app || ! sudo chmod -R u+rwX,go+rX,go-w $holder/new.app; then
-        sudo rm -rf $holder
         fail "the app could not be copied, so the one before stays"
     fi
     # Nobody should interrupt this between the two steps.
     trap '' INT TERM HUP
     if [[ -e $application || -L $application ]]; then
-        sudo mv $application $holder/old.app || { sudo rm -rf $holder/new.app; sudo rmdir $holder; fail "$application cannot be replaced"; }
+        sudo mv $application $holder/old.app || fail "$application cannot be replaced"
     fi
-    # `mv -n` succeeds although it has done nothing.
-    if ! sudo mv -n $holder/new.app $application || sudo test -e $holder/new.app; then
-        isPlaced=false
-        if sudo test -e $holder/old.app && ! sudo mv -n $holder/old.app $application; then
-            fail "$application could not be replaced; the one before is at $holder/old.app"
+    # `mv` also succeeds when it has done nothing, or when it has moved the app into a directory that
+    # somebody has put there at the last moment. So only what is there now counts.
+    sudo mv -n $holder/new.app $application || true
+    if sudo test -e $holder/new.app || ! isSafe $application || [[ $(versionOf $application) != $version ]]; then
+        if sudo test -e $holder/old.app; then
+            [[ -e $application || -L $application ]] || sudo mv -n $holder/old.app $application || true
         fi
+        if sudo test -e $holder/old.app; then
+            # Without it nobody could remove the extension.
+            kept=$holder/old.app holder=
+            fail "$application could not be replaced, because something else is there now. The app before is at $kept"
+        fi
+        fail "$application could not be replaced"
     fi
-    sudo rm -rf $holder
-    trap - INT TERM HUP
-    # Somebody could have put a directory there at the last moment.
-    $isPlaced && isSafe $application && [[ $(versionOf $application) == $version ]] \
-        || fail "$application could not be replaced"
+    removeHolders
+    trap 'exit 1' INT TERM HUP
 }
 
 # MARK: - Building
@@ -247,6 +261,7 @@ if $uninstalls; then
     # Somebody else's command could have the same name.
     [[ $(readlink $link) == $program ]] && sudo rm -f $link
     sudo rm -rf $program $service $data
+    removeHolders
     # Last, so that this can be done again when it was interrupted.
     sudo rm -rf $application
     if ! $isComplete; then fail "Everything else is removed."; fi
@@ -260,10 +275,18 @@ fi
 if [[ -d ${program:h} ]] && ! isSafe ${program:h}; then
     fail "others can write to ${program:h}, so the program would not be safe there"
 fi
+# Only the app can ask the system for the extension, and it has to run where the user is logged in.
+# Finding that out later would leave this Mac without the guard that it had before.
+[[ $(screenUser) != root ]] || fail "Nobody is logged in at the screen of this Mac, so nothing was changed. Log in first."
 checkApplicationIsOurs
 
 staging=$(mktemp -d)
-trap 'rm -rf $staging' EXIT
+cleanUp() {
+    rm -rf $staging
+    [[ -z $holder ]] || sudo rm -rf $holder
+}
+trap cleanUp EXIT
+trap 'exit 1' INT TERM HUP
 if [[ -z $products ]]; then
     products=$staging/products
     build $products
@@ -325,11 +348,7 @@ failActivation() {
     exit 1
 }
 
-# Only the app can ask the system for the extension, and it has to run where the user is logged in.
 quitApplication
-if [[ $(screenUser) == root ]]; then
-    fail "MassKillGuard is installed, but nobody is logged in. Log in and open $application to activate it."
-fi
 # Whoever installs the app wants its extension, even when they have removed the same version before.
 asScreenUser /usr/bin/defaults delete $applicationIdentifier RemovedExtensionVersion > /dev/null 2>&1 || true
 isOpen=false
