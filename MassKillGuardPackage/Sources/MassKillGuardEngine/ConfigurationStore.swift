@@ -55,11 +55,26 @@ public final class ConfigurationStore: Sendable {
             return (GuardConfiguration(), nil)
         }
         do {
-            return try (JSONDecoder().decode(GuardConfiguration.self, from: data), nil)
+            return try (decode(data, from: url), nil)
         } catch {
-            #log(.error, "using the standard settings, \(url.path, privacy: .public) is invalid: \(error, privacy: .public)")
-            return (GuardConfiguration(), "\(url.path) cannot be understood. \(explanation(of: error))")
+            #log(.error, "using the standard settings, \(url.path, privacy: .public) is invalid: \(error.reason, privacy: .public)")
+            return (GuardConfiguration(), "\(error.path) cannot be understood. \(error.reason)")
         }
+    }
+
+    /// Reads settings and makes sure that they make sense. A negative limit would
+    /// turn a rule off without anybody noticing.
+    private static func decode(_ data: Data, from url: URL) throws(InvalidConfiguration) -> GuardConfiguration {
+        let configuration: GuardConfiguration
+        do {
+            configuration = try JSONDecoder().decode(GuardConfiguration.self, from: data)
+        } catch {
+            throw InvalidConfiguration(path: url.path, reason: explanation(of: error))
+        }
+        if let problem = configuration.problem {
+            throw InvalidConfiguration(path: url.path, reason: problem)
+        }
+        return configuration
     }
 
     /// Says what is wrong with the file, and where, for whoever has to correct it.
@@ -88,11 +103,7 @@ public final class ConfigurationStore: Sendable {
     public func update(_ change: (inout GuardConfiguration) throws -> Void) throws {
         var configuration = GuardConfiguration()
         if FileManager.default.fileExists(atPath: url.path) {
-            do {
-                configuration = try JSONDecoder().decode(GuardConfiguration.self, from: Data(contentsOf: url))
-            } catch {
-                throw InvalidConfiguration(path: url.path, reason: Self.explanation(of: error))
-            }
+            configuration = try Self.decode(Data(contentsOf: url), from: url)
         }
         try change(&configuration)
         let encoder = JSONEncoder()
