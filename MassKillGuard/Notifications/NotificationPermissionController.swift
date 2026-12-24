@@ -36,6 +36,18 @@ final class NotificationPermissionController {
         }
         if permission != setupModel.notificationPermission {
             setupModel.notificationPermission = permission
+            // Scripts/check-app.zsh reads this.
+            #log(.default, "app: notifications permission=\(Self.name(of: permission), privacy: .public)")
+        }
+    }
+
+    /// A name that stays the same, for the system log.
+    private static func name(of permission: NotificationPermission) -> String {
+        switch permission {
+        case .unknown: "unknown"
+        case .undecided: "undecided"
+        case .allowed: "allowed"
+        case .denied: "denied"
         }
     }
 }

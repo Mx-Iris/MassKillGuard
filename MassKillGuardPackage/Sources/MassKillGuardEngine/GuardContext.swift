@@ -1,11 +1,13 @@
 import Dispatch
 import Foundation
+import FoundationToolbox
 import MassKillGuardCore
 import MassKillGuardInterface
 import os
 import ProcessInformationCore
 
 /// What both layers share.
+@Loggable(subsystem: "local.mass-kill-guard")
 final class GuardContext: Sendable {
     let configuration: ConfigurationStore
     let pass: Pass
@@ -89,7 +91,14 @@ final class GuardContext: Sendable {
                 return
             }
             service.deliver(event, shouldNotify: shouldNotify) { isNotified in
-                if shouldNotify, !isNotified {
+                guard shouldNotify else {
+                    return
+                }
+                if isNotified {
+                    // Scripts/check-app.zsh reads this. `UserNotifier` says the same
+                    // of itself.
+                    #log(.default, "guard: notification by=app command=\(event.shortCommand, privacy: .public)")
+                } else {
                     notify(event)
                 }
             }

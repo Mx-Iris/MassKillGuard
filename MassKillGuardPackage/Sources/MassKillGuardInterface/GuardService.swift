@@ -8,6 +8,10 @@ public enum GuardService {
     /// The right that stands for the password of an administrator.
     public static let rightName = "com.JH.MassKillGuard.change"
 
+    /// How many seconds an app has to say that it has notified the user. After that
+    /// the extension does it.
+    public static let notificationAnswerTime: TimeInterval = 2
+
     /// Packs a value for a message.
     public static func encode(_ value: some Encodable) throws -> Data {
         try JSONEncoder().encode(value)

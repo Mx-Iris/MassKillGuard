@@ -22,6 +22,9 @@ public final class GuardConnection {
         case missing
     }
 
+    /// Notifies the user, and then says whether that was done.
+    public typealias Notify = @Sendable (LoggedEvent, _ reply: @escaping @Sendable (Bool) -> Void) -> Void
+
     /// What comes in on the queue of a connection.
     private enum Message: Sendable {
         case status(GuardStatus)
@@ -50,6 +53,7 @@ public final class GuardConnection {
     public var onChange: ((Change) -> Void)?
 
     private let clock: any Clock<Duration>
+    private let notify: Notify
     private let openConnection: () -> NSXPCConnection
 
     private var isStarted = false
@@ -70,13 +74,18 @@ public final class GuardConnection {
     ///   - clock: Goes on while the Mac sleeps by default, so that an attempt that
     ///     is due comes right after it wakes up.
     ///   - openConnection: Returns a connection that was not used yet.
+    ///   - notify: Called on the queue of a connection with each event that the user
+    ///     has to hear about. The extension tells nothing else until it has the
+    ///     reply, and does it itself when that is false or takes too long.
     public init(
         clock: any Clock<Duration> = ContinuousClock(),
         openConnection: @escaping () -> NSXPCConnection = {
             NSXPCConnection(machServiceName: GuardService.name, options: .privileged)
-        }
+        },
+        notify: @escaping Notify = { _, reply in reply(false) }
     ) {
         self.clock = clock
+        self.notify = notify
         self.openConnection = openConnection
     }
 
@@ -210,7 +219,7 @@ public final class GuardConnection {
         }
         connection.remoteObjectInterface = NSXPCInterface(with: (any GuardServiceProtocol).self)
         connection.exportedInterface = NSXPCInterface(with: (any GuardObserverProtocol).self)
-        connection.exportedObject = Observer(receive: receive)
+        connection.exportedObject = Observer(notify: notify, receive: receive)
         connection.interruptionHandler = { @Sendable in receive(.end(isInvalid: false)) }
         connection.invalidationHandler = { @Sendable in receive(.end(isInvalid: true)) }
         self.connection = connection
@@ -295,24 +304,31 @@ public final class GuardConnection {
     /// What the extension talks to, on the queue of the connection.
     @Loggable(subsystem: "local.mass-kill-guard")
     private final class Observer: NSObject, GuardObserverProtocol, Sendable {
+        private let notify: Notify
         private let receive: @Sendable (Message) -> Void
 
-        init(receive: @escaping @Sendable (Message) -> Void) {
+        init(notify: @escaping Notify, receive: @escaping @Sendable (Message) -> Void) {
+            self.notify = notify
             self.receive = receive
         }
 
         func eventDidOccur(_ event: Data, shouldNotify: Bool, reply: @escaping @Sendable (Bool) -> Void) {
-            // The app does not notify the user yet, so the extension has to. It
-            // tells nothing else until it has this answer.
-            reply(false)
-            if let event = Self.decode(LoggedEvent.self, from: event) {
-                // Scripts/check-app.zsh reads this.
-                #log(.default, """
-                app: event outcome=\(event.outcome.rawValue, privacy: .public) \
-                command=\(event.shortCommand, privacy: .public)
-                """)
+            // The log has it already, so nobody has to wait for the answer.
+            defer { receive(.event) }
+            guard let event = Self.decode(LoggedEvent.self, from: event) else {
+                reply(false)
+                return
             }
-            receive(.event)
+            // Scripts/check-app.zsh reads this.
+            #log(.default, """
+            app: event outcome=\(event.outcome.rawValue, privacy: .public) \
+            command=\(event.shortCommand, privacy: .public)
+            """)
+            if shouldNotify {
+                notify(event, reply)
+            } else {
+                reply(false)
+            }
         }
 
         func statusDidChange(_ status: Data) {

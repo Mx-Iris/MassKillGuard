@@ -1,8 +1,8 @@
 #!/bin/zsh -f
 # Checks the app in a macOS virtual machine: that it connects, that it shows what the guard does and
 # has done, that nothing is allowed without the password, that the settings window follows the
-# settings, that it comes back after a crash of the extension, that a long log does not slow it down,
-# and that nothing depends on it.
+# settings, that it comes back after a crash of the extension, that the user is notified once and by
+# whom, that a long log does not slow it down, and that nothing depends on it.
 #
 #   check-app.zsh <user@host> [options]
 #
@@ -24,6 +24,10 @@
 # Nobody can enter the password here either. The check opens the password dialog and then ends the
 # process that shows it, so somebody at the screen sees it come and go.
 #
+# Whether the app may notify is up to its user, who has to allow it once: with Allow… in the window of
+# the app, and then in the question of the system. Without that this says SKIP where the app should
+# have done it, and only checks that the extension does.
+#
 # At the end the settings and a pause are as they were, no password dialog is open, and the app is.
 #
 # Exit status: 0 when all went well.
@@ -34,6 +38,7 @@ extension=com.JH.MassKillGuard.Extension
 settings="/Library/Application Support/MassKillGuard/Configuration.json"
 pause=/var/db/mass-kill-guard/pause
 pass=/var/db/mass-kill-guard/pass
+log=/Library/Logs/MassKillGuard/events.jsonl
 remoteDirectory=mass-kill-guard-app-check
 
 # MARK: - What runs in the virtual machine
@@ -53,11 +58,14 @@ expect() { # <description> <command> [<argument> ...]
     fi
 }
 
-# What the app has said since the check began, each line with the second of the day before it.
+skip() { print "SKIP  $1"; }
+
+# What the app and the extension have said since the check began, each line with the second of the day
+# before it.
 appLines() {
     sudo /usr/bin/log show --start $startTime --style compact \
-        --predicate 'subsystem == "local.mass-kill-guard" AND process == "MassKillGuard" AND eventMessage BEGINSWITH "app: "' 2> /dev/null \
-        | sed -nE 's/^[0-9-]+ ([0-9]+):([0-9]+):([0-9.]+) .*\] (app: .*)$/\1 \2 \3 \4/p' \
+        --predicate 'subsystem == "local.mass-kill-guard" AND ((process == "MassKillGuard" AND eventMessage BEGINSWITH "app: ") OR eventMessage BEGINSWITH "guard: ")' 2> /dev/null \
+        | sed -nE 's/^[0-9-]+ ([0-9]+):([0-9]+):([0-9.]+) [^]]*\] [^]]*\] ((app|guard): .*)$/\1 \2 \3 \4/p' \
         | awk '{ time = $1 * 3600 + $2 * 60 + $3; $1 = $2 = $3 = ""; sub(/^ +/, ""); printf "%.3f %s\n", time, $0 }'
 }
 
@@ -117,8 +125,8 @@ closePasswordDialog() {
     return 1
 }
 
-appAsksForPassword() {
-    quitApp && openApp --allow-next-kill || return 1
+appAsksForPassword() { # <argument of the app> ...
+    quitApp && openApp "$@" || return 1
     waitFor 'app: request=allow waiting' 30 || return 1
     for attempt in {1..100}; do [[ -n $(dialogProcess) ]] && return 0; sleep 0.1; done
     print "no password dialog has come up within ten seconds"
@@ -201,9 +209,12 @@ targetCount() { pgrep -x 'target-[1-6]' | wc -l; }
 # One after the other with a signal that the guard does not care about.
 endTargets() { for process in $(pgrep -x 'target-[1-6]'); do kill -USR1 $process; done; }
 
+# From a shell of its own each time: the user hears of the same source only once within ten seconds.
 massKillIsStopped() { # [<argument of pkill> ...]
     (( $# )) || set -- -x 'target-[1-6]'
-    pkill "$@"
+    killTime=$(date '+%Y-%m-%d %H:%M:%S')
+    # With something after it, the shell does not become pkill itself.
+    zsh -fc 'pkill "$@"; exit $?' zsh "$@"
     local exitStatus=$?
     sleep 0.3
     print "pkill ended with $exitStatus, and $(targetCount) of 6 programs are left"
@@ -212,6 +223,65 @@ massKillIsStopped() { # [<argument of pkill> ...]
 
 eventReachesApp() {
     massKillIsStopped && waitFor 'app: event outcome=stopped command=*target-*'
+}
+
+# `unknown` when the app does not say so in time.
+notificationPermission() {
+    local permission
+    for attempt in {1..20}; do
+        permission=$(appLines | sed -n 's/^[0-9.]* app: notifications permission=//p' | tail -1)
+        [[ -n $permission ]] && break
+        sleep 0.5
+    done
+    print -- ${permission:-unknown}
+}
+
+# Whether the system has got a notification from somebody since the last mass kill.
+isPresented() { # <bundle identifier>
+    sudo /usr/bin/log show --start $killTime --style compact \
+        --predicate 'process == "usernoted" AND eventMessage BEGINSWITH "Presenting"' 2> /dev/null \
+        | grep -qF "Presenting <NotificationRecord app:\"$1\""
+}
+isPresentedSoon() { # <bundle identifier>
+    for attempt in {1..15}; do isPresented $1 && return 0; sleep 0.3; done
+    print "the system has got no notification from $1"
+    return 1
+}
+
+# Both of these are about the last mass kill. The extension says who did it once for each event.
+appNotifies() { # <pattern for the command>
+    waitFor "app: notification outcome=* command=$1" 10 || return 1
+    [[ $matchText == 'app: notification outcome=posted '* ]] || { print -r -- $matchText; return 1; }
+    waitFor "guard: notification by=* command=$1" 10 || return 1
+    [[ $matchText == 'guard: notification by=app '* ]] || { print -r -- $matchText; return 1; }
+    isPresentedSoon com.JH.MassKillGuard || return 1
+    if isPresented com.apple.ScriptEditor2; then print "the extension has notified the user too"; return 1; fi
+}
+extensionNotifies() { # <pattern for the command>
+    waitFor "guard: notification by=* command=$1" 10 || return 1
+    [[ $matchText == 'guard: notification by=osascript '* ]] || { print -r -- $matchText; return 1; }
+    isPresentedSoon com.apple.ScriptEditor2
+}
+extensionNotifiesInsteadOfApp() { # <pattern for the command>
+    waitFor "app: notification outcome=* command=$1" 10 || return 1
+    [[ $matchText == 'app: notification outcome=not-allowed '* ]] || { print -r -- $matchText; return 1; }
+    extensionNotifies $1
+}
+
+# Not the latest event, which could be selected by accident.
+showOpensEvent() {
+    local first=$seen event
+    event=$(grep -F '"commandLine":["pkill","-x","target-[1-6]"]' $log | grep -F '"outcome":"stopped"' | tail -1)
+    [[ -n $event ]] || { print "the event is not in the log"; return 1; }
+    quitApp && openApp --respond-to-notification show $event || return 1
+    waitFor 'app: window=shown *' 30 || return 1
+    # The window can come before or after the event is found.
+    seen=$first
+    waitFor 'app: list selected=stopped command=pkill -x target-*' 20
+}
+
+allowAsksForPassword() {
+    appAsksForPassword --respond-to-notification allow-next-kill "$(tail -1 $log)"
 }
 
 windowShowsNewEvent() {
@@ -261,7 +331,7 @@ menuHas() { # <state> <regular expression for a line>
 interfaceIsDrawn() {
     mkdir pictures
     draw --render-interface && draw --render-log || return 1
-    for state in protecting observing paused allowed waiting not-running not-running-events launch-event signal-event long-command no-matches; do
+    for state in protecting observing paused allowed waiting not-running not-running-events launch-event signal-event long-command no-matches missing-event; do
         for needed in window-$state-{light,dark}.png menu-$state.txt; do
             [[ -s pictures/$needed ]] || { print "there is no $needed"; return 1; }
         done
@@ -271,6 +341,10 @@ interfaceIsDrawn() {
             [[ -s pictures/$needed ]] || { print "there is no $needed"; return 1; }
         done
     done
+    for event in launch signal long-command one-program without-pane long-directory without-place; do
+        grep -qFx '[Show] [Allow Next Time…]' pictures/notification-$event.txt || { print "there is no notification-$event.txt with both buttons"; return 1; }
+    done
+    if grep -l sudo pictures/notification-*.txt; then print "a notification with a button tells how to do without"; return 1; fi
     [[ -s pictures/log-light.png ]] || { print "there is no picture of the real log"; return 1; }
     menuHas protecting 'Allow Next Mass Kill…' && menuHas protecting '15 Minutes…' && menuHas paused Resume \
         && menuHas allowed 'Next mass kill: allowed until .*' && menuHas waiting 'Waiting for the password….*' \
@@ -332,7 +406,7 @@ if [[ ${1:-} == --inside ]]; then
     expect 'it shows the end of a pause' shows protecting resume
     expect 'it shows a short pause' shows paused pause --for 3
     expect 'it shows that this one is over by itself' waitFor "app: state=protecting build=$version"
-    expect 'it asks for the password to allow the next mass kill' appAsksForPassword
+    expect 'it asks for the password to allow the next mass kill' appAsksForPassword --allow-next-kill
     expect 'without the password nothing is allowed, and nobody waits any longer' nothingIsAllowedWithoutPassword
     [[ -e refusal ]] && sed 's/^/      /' refusal
     expect 'an open settings window follows the command line' settingsWindowFollows
@@ -340,14 +414,25 @@ if [[ ${1:-} == --inside ]]; then
     [[ -e absence ]] && sed 's/^/      /' absence
     expect 'six programs run' startTargets
     expect 'a mass kill is stopped, and the app hears of it' eventReachesApp
+    permission=$(notificationPermission)
+    if [[ $permission == allowed ]]; then
+        expect 'the app notifies the user, and the extension does not do it again' appNotifies '*target-*'
+    else
+        skip "the app may not notify anybody (permission: $permission), so nobody has checked that it does"
+        expect 'the app says that it does not notify anybody, and the extension does it' extensionNotifiesInsteadOfApp '*target-*'
+    fi
     expect 'a permission from the command line shows' permissionShows
     expect 'the next mass kill goes ahead, and at once nothing is allowed any more' usedPermissionIsGone
     expect 'the six programs run again' startTargets
     expect 'the window shows it in the list without being told to' windowShowsNewEvent
+    expect '"Show" in a notification starts the app and opens the window with that event' showOpensEvent
+    expect '"Allow Next Time…" in a notification starts the app and asks for the password' allowAsksForPassword
+    expect 'that alone allows nothing, and neither does closing the password dialog' nothingIsAllowedWithoutPassword
     expect 'with twenty megabytes of events the window opens within a second or so' largeLogOpensInTime
     [[ -e opening ]] && sed 's/^/      /' opening
     expect 'the app can be ended' quitApp
-    expect 'without the app a mass kill is stopped all the same' massKillIsStopped
+    expect 'without the app a mass kill is stopped all the same' massKillIsStopped -f 'targets/(target|quit)-[1-6]'
+    expect 'and then the extension notifies the user' extensionNotifies '*quit*'
     if $takesPictures; then
         expect 'the app draws its interface without opening anything' interfaceIsDrawn
         [[ -d pictures ]] && tar -C pictures -cf - . >&3

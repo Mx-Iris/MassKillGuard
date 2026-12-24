@@ -158,7 +158,7 @@ final class GuardServiceHost: NSObject, NSXPCListenerDelegate, Sendable {
     ///   - consoleUser: Returns who is at the screen, if anybody is.
     init(
         listener: NSXPCListener, paths: GuardPaths, configuration: ConfigurationStore, build: String,
-        gate: any AuthorizationVerifying = AuthorizationGate(), answerTime: TimeInterval = 2,
+        gate: any AuthorizationVerifying = AuthorizationGate(), answerTime: TimeInterval = GuardService.notificationAnswerTime,
         limits: ConnectionLimits = ConnectionLimits(), consoleUser: @escaping @Sendable () -> uid_t? = { ConsoleUser.identifier }
     ) {
         let requestHandler = GuardRequestHandler(paths: paths, configuration: configuration, build: build, gate: gate)

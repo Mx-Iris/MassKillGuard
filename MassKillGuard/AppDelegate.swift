@@ -18,16 +18,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shows the events of the log that follows instead of those of this Mac, and
     /// opens the window at once. For checks.
     private static let logArgument = "--show-log"
-    /// Asks to let the next mass kill go ahead, as the menu does, as soon as the
-    /// extension answers. For checks.
+    /// Asks to let the next mass kill go ahead, as the menu does. For checks.
     private static let allowanceArgument = "--allow-next-kill"
     /// Opens the settings at once. For checks.
     private static let settingsArgument = "--show-settings"
+    /// Does what a click on a notification does that has started the app. What
+    /// follows is the button, as `EventNotification.Action` has it, and the event, as
+    /// a line of the log. For checks.
+    private static let responseArgument = "--respond-to-notification"
 
     private let extensionActivator = ExtensionActivator()
     private let eventStore = EventStore(url: AppDelegate.logURL)
+    private let eventNotifier = EventNotifier(delivery: SystemNotificationDelivery())
+    private let notificationResponder = NotificationResponder()
+    private lazy var notificationController = NotificationController(responder: notificationResponder)
     private lazy var guardModel = GuardModel(
-        connection: GuardConnection(), eventStore: eventStore, makeAuthorization: AuthorizationRequester.makeAuthorization
+        connection: GuardConnection(notify: { [eventNotifier] in eventNotifier.notify(about: $0, reply: $1) }),
+        eventStore: eventStore, makeAuthorization: AuthorizationRequester.makeAuthorization
     )
     private lazy var requestPresenter = RequestPresenter(guardModel: guardModel)
     private lazy var eventListModel = EventListModel(store: eventStore)
@@ -48,6 +55,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let delegate = AppDelegate()
         NSApplication.shared.delegate = delegate
         withExtendedLifetime(delegate) { NSApplication.shared.run() }
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Not for scripts, which must not depend on the user or on the system.
+        let scriptArguments: Set = [Self.removalArgument, Self.renderingArgument, Self.logRenderingArgument]
+        if scriptArguments.isDisjoint(with: CommandLine.arguments) {
+            notificationController.activate()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -152,19 +167,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showSetupIfNeeded()
         }
         if CommandLine.arguments.contains(Self.allowanceArgument) {
-            allowNextKillOnceConnected()
-        }
-    }
-
-    private func allowNextKillOnceConnected() {
-        var isDone = false
-        observe { [unowned self] in
-            guard !isDone, guardModel.status != nil else {
-                return
-            }
-            isDone = true
             requestPresenter.allowNextKill()
         }
+        respondToArguments()
+        notificationResponder.start(with: NotificationResponder.Actions(
+            showEvent: { [unowned self] event in
+                if let event {
+                    showEvent(event)
+                } else {
+                    showEvents()
+                }
+            },
+            allowNextKill: { [unowned self] in requestPresenter.allowNextKill() }
+        ))
+    }
+
+    /// Takes a click from the arguments, at the time when one comes that has started
+    /// the app.
+    private func respondToArguments() {
+        guard let index = CommandLine.arguments.firstIndex(of: Self.responseArgument) else {
+            return
+        }
+        let values = Array(CommandLine.arguments.dropFirst(index + 1).prefix(2))
+        guard values.count == 2, let event = try? EventLogReader.decoder.decode(LoggedEvent.self, from: Data(values[1].utf8)) else {
+            Self.tell("Say which button was clicked, and add the event as a line of the log.")
+            exit(64)
+        }
+        notificationController.respond(to: values[0], userInfo: EventReference(to: event).userInfo)
     }
 
     /// Opens the window as soon as it turns out that the extension does not run,
@@ -192,6 +221,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///
     /// - Parameter event: As the log has it, or as the extension has sent it.
     private func showEvent(_ event: LoggedEvent) {
+        showEvent(EventReference(to: event))
+    }
+
+    private func showEvent(_ event: EventReference) {
         eventListModel.show(event)
         showEvents()
     }

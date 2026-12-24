@@ -67,12 +67,16 @@ final class EventDetailViewController: NSScrollViewController<NSView> {
         }
         observe { [unowned self] in
             // An empty list says already that there is nothing.
-            guard eventListModel.selectedEntry == nil, !eventListModel.entries.isEmpty else {
+            let isMissing = eventListModel.isWantedEventMissing
+            guard eventListModel.selectedEntry == nil, isMissing || !eventListModel.entries.isEmpty else {
                 contentUnavailableConfiguration = nil
                 return
             }
             var configuration = NSContentUnavailableConfiguration.empty()
-            configuration.text = "No Event Selected"
+            configuration.text = isMissing ? "Not in the Log Any More" : "No Event Selected"
+            if isMissing {
+                configuration.secondaryText = "The guard only keeps the latest events, and the one you want to see is older."
+            }
             contentUnavailableConfiguration = configuration
         }
     }

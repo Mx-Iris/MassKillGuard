@@ -60,7 +60,8 @@ final class MainWindowController: XiblessWindowController<NSWindow> {
         prepareWindow()
         observe { [unowned self] in show(windowModel.page) }
         observe { [unowned self] in
-            if guardModel.state != .notRunning {
+            // While that is not known yet, the user can have chosen already.
+            if let state = guardModel.state, state != .notRunning {
                 windowModel.forgetChoice()
             }
         }

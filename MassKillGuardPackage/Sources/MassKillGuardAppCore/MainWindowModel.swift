@@ -27,7 +27,9 @@ public final class MainWindowModel {
 
     /// Shows the events even while the guard does not run.
     public func showEvents() {
-        if guardModel.state == .notRunning {
+        // Right after the start nobody knows yet whether it does, and a click on a
+        // notification must not end at the setup when it turns out that it does not.
+        if guardModel.state == nil || guardModel.state == .notRunning {
             prefersEvents = true
         }
     }

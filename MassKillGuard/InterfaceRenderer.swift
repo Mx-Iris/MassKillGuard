@@ -23,6 +23,8 @@ struct InterfaceRenderer {
         var prefersEvents = false
         /// What waits for the password.
         var pendingRequest: GuardRequest?
+        /// An event from a notification that the log does not have any more.
+        var missingEvent: LoggedEvent?
     }
 
     /// Something that the settings window can show.
@@ -64,6 +66,18 @@ struct InterfaceRenderer {
                 windowModel.showEvents()
             }
         }
+
+        /// Looks for an event that is not there, which takes a moment.
+        func show(missingEvent: LoggedEvent) throws {
+            eventListModel.show(missingEvent)
+            let deadline = Date(timeIntervalSinceNow: 5)
+            while !eventListModel.isWantedEventMissing {
+                guard Date.now < deadline else {
+                    throw RenderingError(errorDescription: "Nobody has noticed that an event is not in the log.")
+                }
+                RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+            }
+        }
     }
 
     private struct RenderingError: LocalizedError {
@@ -85,6 +99,9 @@ struct InterfaceRenderer {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for scene in Self.scenes {
             let models = Models(for: scene)
+            if let missingEvent = scene.missingEvent {
+                try models.show(missingEvent: missingEvent)
+            }
             var activation = ExtensionActivation(bundledVersion: scene.bundledVersion.flatMap(ExtensionVersion.init))
             scene.activate(&activation)
             let setupModel = SetupModel(guardModel: models.guardModel) { activation }
@@ -94,6 +111,9 @@ struct InterfaceRenderer {
         }
         for scene in Self.settingsScenes {
             try writePictures(of: scene)
+        }
+        for (name, event) in Self.notifiedEvents {
+            try write(Data(Self.notificationText(about: event).utf8), to: "notification-\(name).txt")
         }
         for (name, appearance) in Self.appearances {
             try write(Self.statusItemPicture(appearance: appearance), to: "status-item-\(name).png")
@@ -167,6 +187,26 @@ struct InterfaceRenderer {
                 name: "no-matches", status: status(.enforce), notificationPermission: .allowed, events: Array(events.prefix(1)),
                 filter: .letGo
             ),
+            Scene(name: "missing-event", status: status(.enforce), notificationPermission: .allowed, missingEvent: notifiedEvents[3].event),
+        ]
+    }
+
+    /// What notifications have to tell about.
+    private static var notifiedEvents: [(name: String, event: LoggedEvent)] {
+        var withoutPane = events[0]
+        withoutPane.herdrPane = nil
+        withoutPane.workingDirectory = NSHomeDirectory() + "/Project"
+        var withLongDirectory = withoutPane
+        withLongDirectory.workingDirectory = "/Volumes/Repositories/" + Array(repeating: "directory", count: 12).joined(separator: "/")
+        var withoutPlace = withoutPane
+        withoutPlace.workingDirectory = nil
+        withoutPlace.ancestors = []
+        var withOneProgram = events[0]
+        withOneProgram.commandLine = ["killall", "node"]
+        withOneProgram.programs = ["/opt/homebrew/bin/node": 1]
+        return [
+            ("launch", events[0]), ("signal", events[4]), ("long-command", events[5]), ("one-program", withOneProgram),
+            ("without-pane", withoutPane), ("long-directory", withLongDirectory), ("without-place", withoutPlace),
         ]
     }
 
@@ -412,6 +452,21 @@ struct InterfaceRenderer {
         guard abs(scrollView.contentView.bounds.minY + scrollView.contentInsets.top) < 1 else {
             throw RenderingError(errorDescription: "The list does not show the new event at its top.")
         }
+    }
+
+    // MARK: - Notifications
+
+    /// A notification as text, because only the system can draw one.
+    private static func notificationText(about event: LoggedEvent) -> String {
+        let notification = EventNotification(about: event)
+        return """
+        \(notification.title)
+        ---
+        \(notification.body)
+        ---
+        \(EventNotification.Action.allCases.map { "[\($0.title)]" }.joined(separator: " "))
+
+        """
     }
 
     // MARK: - The menu

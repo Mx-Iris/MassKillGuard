@@ -41,7 +41,10 @@ enum UserNotifier {
         // Starting these programs asks the guard itself, so never wait for them
         // while something waits for a decision.
         Thread.detachNewThread {
-            Self.show(title: "Mass kill stopped", body: body, to: user)
+            if Self.show(title: "Mass kill stopped", body: body, to: user) {
+                // Scripts/check-app.zsh reads this.
+                #log(.default, "guard: notification by=osascript command=\(event.shortCommand, privacy: .public)")
+            }
         }
     }
 
@@ -53,7 +56,8 @@ enum UserNotifier {
         return (identifier, String(cString: entry.pointee.pw_name))
     }
 
-    private static func show(title: String, body: String, to user: (identifier: uid_t, name: String)) {
+    /// - Returns: Whether the system has taken it.
+    private static func show(title: String, body: String, to user: (identifier: uid_t, name: String)) -> Bool {
         let process = Process()
         process.executableURL = URL(filePath: "/bin/launchctl")
         // The texts are arguments and not a part of the script, so nothing in
@@ -72,6 +76,12 @@ enum UserNotifier {
             process.waitUntilExit()
         } catch {
             #log(.error, "cannot notify: \(error, privacy: .public)")
+            return false
         }
+        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+            #log(.error, "cannot notify: osascript has ended with \(process.terminationStatus, privacy: .public)")
+            return false
+        }
+        return true
     }
 }

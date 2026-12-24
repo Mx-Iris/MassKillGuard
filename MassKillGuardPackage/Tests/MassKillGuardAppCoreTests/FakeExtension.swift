@@ -97,10 +97,10 @@ final class FakeExtension: NSObject, NSXPCListenerDelegate, GuardServiceProtocol
         observers.forEach { $0.statusDidChange(data) }
     }
 
-    func push(_ event: LoggedEvent) throws {
+    func push(_ event: LoggedEvent, shouldNotify: Bool = true) throws {
         let data = try GuardService.encode(event)
         observers.forEach { observer in
-            observer.eventDidOccur(data, shouldNotify: true) { [answers] in answers.add($0) }
+            observer.eventDidOccur(data, shouldNotify: shouldNotify) { [answers] in answers.add($0) }
         }
     }
 

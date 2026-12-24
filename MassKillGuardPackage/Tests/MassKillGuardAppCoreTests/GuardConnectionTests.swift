@@ -72,7 +72,7 @@ struct GuardConnectionTests {
         try fake.push(LoggedEvent.fixture(1))
         try fake.push(LoggedEvent.fixture(2))
         #expect(await eventually { fixture.count(.logHasChanged) == 3 })
-        // The app does not notify anybody yet, so the extension has to.
+        // Nobody notifies the user here, so the extension has to.
         #expect(await eventually { fake.answers.values == [false, false] })
     }
 

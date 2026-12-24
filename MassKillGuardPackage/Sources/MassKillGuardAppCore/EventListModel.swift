@@ -45,7 +45,7 @@ public final class EventListModel {
 
     /// An event that somebody wants to see, but that was not read yet.
     private struct WantedEvent {
-        var event: LoggedEvent
+        var event: EventReference
         /// Whether to bring it into view.
         var isRevealed: Bool
     }
@@ -62,6 +62,9 @@ public final class EventListModel {
     public private(set) var entries: [EventStore.Entry]
     /// Grows whenever the selected event should come into view.
     public private(set) var revealCount = 0
+    /// Whether somebody wants to see an event that the log does not have. The guard
+    /// drops the oldest ones, but a notification about one can still be there.
+    public private(set) var isWantedEventMissing = false
 
     /// Stays the same while the filter leaves it out, and is there again after that.
     private var selection: EventStore.Entry?
@@ -125,6 +128,7 @@ public final class EventListModel {
     /// - Parameter entry: `nil` to select nothing.
     public func select(_ entry: EventStore.Entry?) {
         wantedEvent = nil
+        forgetMissingEvent()
         if entry != selection {
             selection = entry
         }
@@ -135,7 +139,12 @@ public final class EventListModel {
     ///
     /// - Parameter event: As the log has it, or as the extension has sent it.
     public func show(_ event: LoggedEvent) {
+        show(EventReference(to: event))
+    }
+
+    public func show(_ event: EventReference) {
         selection = nil
+        forgetMissingEvent()
         wantedEvent = WantedEvent(event: event, isRevealed: true)
         findWantedEvent(in: store.entries[...])
         if wantedEvent != nil {
@@ -144,16 +153,23 @@ public final class EventListModel {
     }
 
     private func findWantedEvent(in entries: ArraySlice<EventStore.Entry>) {
-        guard let wantedEvent, let entry = entries.first(where: { $0.event.isSame(as: wantedEvent.event) }) else {
+        guard let wantedEvent, let entry = entries.first(where: { wantedEvent.event.matches($0.event) }) else {
             return
         }
         self.wantedEvent = nil
+        forgetMissingEvent()
         selection = entry
         if wantedEvent.isRevealed {
             if !filter.includes(entry.event) {
                 filter = .all
             }
             revealCount += 1
+        }
+    }
+
+    private func forgetMissingEvent() {
+        if isWantedEventMissing {
+            isWantedEventMissing = false
         }
     }
 
@@ -165,7 +181,7 @@ public final class EventListModel {
             entries = []
             // It gets another number, if it is still there.
             if let selection, wantedEvent == nil {
-                wantedEvent = WantedEvent(event: selection.event, isRevealed: false)
+                wantedEvent = WantedEvent(event: EventReference(to: selection.event), isRevealed: false)
             }
             selection = nil
         case .dropped(let identifier):
@@ -174,6 +190,11 @@ public final class EventListModel {
             add(newerEntries, at: 0)
         case .earlier(let earlierEntries):
             add(earlierEntries, at: entries.count)
+        case .finished:
+            // It still counts if it comes later on.
+            if store.isComplete, wantedEvent?.isRevealed == true, !isWantedEventMissing {
+                isWantedEventMissing = true
+            }
         }
     }
 
@@ -183,18 +204,5 @@ public final class EventListModel {
             entries.insert(contentsOf: shownEntries, at: position)
         }
         findWantedEvent(in: newEntries)
-    }
-}
-
-extension LoggedEvent {
-    /// Whether both are the same event. The log only keeps whole seconds, but the
-    /// extension sends the exact time.
-    func isSame(as other: LoggedEvent) -> Bool {
-        guard abs(date.timeIntervalSince(other.date)) < 1 else {
-            return false
-        }
-        var copy = self
-        copy.date = other.date
-        return copy == other
     }
 }

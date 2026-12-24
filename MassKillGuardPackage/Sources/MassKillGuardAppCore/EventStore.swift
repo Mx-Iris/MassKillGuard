@@ -27,6 +27,8 @@ public final class EventStore {
         case newer(ArraySlice<Entry>)
         /// These came at the end.
         case earlier(ArraySlice<Entry>)
+        /// Nothing else follows until the log changes or somebody asks for more.
+        case finished
     }
 
     /// How many events there should be at least, without anybody asking for more.
@@ -93,6 +95,7 @@ public final class EventStore {
                 take(in: step)
             }
             isReading = false
+            onChange?(.finished)
         }
     }
 

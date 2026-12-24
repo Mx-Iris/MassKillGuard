@@ -55,6 +55,9 @@ public final class GuardModel {
     @ObservationIgnored private var shortestAbsenceTimer: Task<Void, Never>?
     /// Runs until the pause or the permission ends, whatever comes first.
     @ObservationIgnored private var periodTimer: Task<Void, Never>?
+    /// Requests that were made before the extension has answered or was found
+    /// missing.
+    @ObservationIgnored private var stateWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// - Parameters:
     ///   - connection: Nobody else may use its `onChange`.
@@ -94,6 +97,7 @@ public final class GuardModel {
         for timer in [absenceTimer, shortestAbsenceTimer, periodTimer] {
             timer?.cancel()
         }
+        resumeStateWaiters()
     }
 
     /// Looks for the extension at once instead of after a while.
@@ -117,6 +121,8 @@ public final class GuardModel {
     /// Has the extension ask for the password of an administrator and then do
     /// something. When this returns, the model shows what has come of it.
     ///
+    /// Right after `start()` it waits until it is known whether the extension runs.
+    ///
     /// - Returns: Whether it was done. When the user closes the password dialog it
     ///   was not, and there is nothing to complain about.
     /// - Throws: What `RequestFailure` turns into something for the user.
@@ -127,6 +133,9 @@ public final class GuardModel {
         }
         pendingRequest = request
         defer { pendingRequest = nil }
+        if state == nil {
+            await withCheckedContinuation { stateWaiters.append($0) }
+        }
         // Scripts/check-app.zsh reads this and what follows.
         #log(.default, "app: request=\(request.name, privacy: .public) waiting")
         do throws(GuardServiceError) {
@@ -298,10 +307,17 @@ public final class GuardModel {
             app: state=\(newState.name, privacy: .public) build=\(self.status?.build ?? "-", privacy: .public)
             """)
         }
+        resumeStateWaiters()
         if newPermissionEnd != nextKillAllowedUntil {
             nextKillAllowedUntil = newPermissionEnd
             #log(.default, "app: next-kill=\(newPermissionEnd == nil ? "stopped" : "allowed", privacy: .public)")
         }
+    }
+
+    private func resumeStateWaiters() {
+        let waiters = stateWaiters
+        stateWaiters = []
+        waiters.forEach { $0.resume() }
     }
 
     private static func permissionEnd(of status: GuardStatus, at date: Date) -> Date? {

@@ -98,6 +98,7 @@ final class EventListViewController: NSTableViewController {
             lastRevealCount = revealCount
             needsReveal = true
             revealSelectionIfNeeded()
+            logSelection()
         }
     }
 
@@ -139,6 +140,18 @@ final class EventListViewController: NSTableViewController {
 
     private func updateTimes() {
         tableView.reconfigureRows(at: tableView.box.visibleRowIndexes)
+    }
+
+    /// Says which event somebody has asked for in a notification or in the menu.
+    private func logSelection() {
+        guard entries.indices.contains(tableView.selectedRow) else {
+            return
+        }
+        let event = entries[tableView.selectedRow].event
+        // Scripts/check-app.zsh reads this.
+        #log(.default, """
+        app: list selected=\(event.outcome.rawValue, privacy: .public) command=\(event.shortCommand, privacy: .public)
+        """)
     }
 
     private func logContents(isComplete: Bool) {

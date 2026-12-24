@@ -286,6 +286,37 @@ struct EventListModelTests {
         #expect(fixture.model.filter == .stopped)
     }
 
+    @Test("an event that the log does not have any more is missing once all of it was read, until somebody wants something else")
+    func missingEvent() async throws {
+        let fixture = try Fixture()
+        try fixture.log.append((2 ... 2000).map { .fixture($0) })
+        fixture.model.show(.fixture(1))
+        #expect(!fixture.model.isWantedEventMissing)
+        #expect(await eventually { fixture.model.isWantedEventMissing })
+        #expect(fixture.model.isComplete)
+        #expect(fixture.model.selectedEntry == nil)
+
+        fixture.model.select(fixture.model.entries[0])
+        #expect(!fixture.model.isWantedEventMissing)
+        fixture.model.show(.fixture(1))
+        #expect(await eventually { fixture.model.isWantedEventMissing })
+        fixture.model.show(.fixture(7))
+        #expect(!fixture.model.isWantedEventMissing)
+        #expect(fixture.model.selectedEntry?.event.number == 7)
+    }
+
+    @Test("without a log every event is missing")
+    func missingEventWithoutLog() async throws {
+        let fixture = try Fixture()
+        fixture.model.show(.fixture(1))
+        #expect(await eventually { fixture.model.isWantedEventMissing })
+        // Better late than never.
+        try fixture.log.append([.fixture(1)])
+        fixture.store.refresh()
+        #expect(await eventually { fixture.model.selectedEntry?.event.number == 1 })
+        #expect(!fixture.model.isWantedEventMissing)
+    }
+
     @Test("whoever selects something else does not wait for an event any more")
     func changeOfMind() async throws {
         let fixture = try Fixture()
@@ -328,5 +359,14 @@ struct MainWindowModelTests {
         model.forgetChoice()
         guardModel.show(nil)
         #expect(model.page == .setup)
+    }
+
+    @Test("whoever wants to see the events right after the start keeps them when it turns out that there is no guard")
+    func earlyChoice() {
+        let guardModel = GuardModel(connection: GuardConnection(), eventStore: EventStore(url: URL(filePath: "/nowhere")))
+        let model = MainWindowModel(guardModel: guardModel)
+        model.showEvents()
+        guardModel.show(nil)
+        #expect(model.page == .events)
     }
 }

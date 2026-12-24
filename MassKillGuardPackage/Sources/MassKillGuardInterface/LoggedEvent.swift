@@ -75,7 +75,7 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
     }
 
     /// Control characters could change what a terminal shows.
-    private static func showingControlCharacters(in text: String, except harmless: Set<Unicode.Scalar> = []) -> String {
+    public static func showingControlCharacters(in text: String, except harmless: Set<Unicode.Scalar> = []) -> String {
         text.unicodeScalars.map { scalar in
             scalar.properties.generalCategory == .control && !harmless.contains(scalar)
                 ? "\\u{\(String(scalar.value, radix: 16))}"
@@ -85,13 +85,18 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
 
     /// What happened, in a sentence without its period.
     public var explanation: String {
+        explanation(of: shortCommand)
+    }
+
+    /// - Parameter command: What stands for the command, where there is less room.
+    public func explanation(of command: String) -> String {
         switch (outcome, layer) {
-        case (.stopped, .launch): "\(shortCommand) would have ended \(summary)"
+        case (.stopped, .launch): "\(command) would have ended \(summary)"
         // Some of them have ended before there were too many.
-        case (.stopped, .signal): "\(shortCommand) was stopped while it tried to end \(summary)"
-        case (.observed, _): "\(shortCommand) aimed at \(summary) and was only recorded"
-        case (.allowed, _): "\(shortCommand) aimed at \(summary) and went ahead because it was allowed"
-        case (.paused, _): "\(shortCommand) aimed at \(summary) and went ahead during a pause"
+        case (.stopped, .signal): "\(command) was stopped while it tried to end \(summary)"
+        case (.observed, _): "\(command) aimed at \(summary) and was only recorded"
+        case (.allowed, _): "\(command) aimed at \(summary) and went ahead because it was allowed"
+        case (.paused, _): "\(command) aimed at \(summary) and went ahead during a pause"
         }
     }
 

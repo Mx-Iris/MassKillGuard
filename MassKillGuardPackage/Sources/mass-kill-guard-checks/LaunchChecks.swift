@@ -156,7 +156,10 @@ let launchChecks: [Check] = [
             sleep(4)
             let entries = try run(
                 "/usr/bin/log", "show", "--start", start, "--style", "compact",
-                "--predicate", "process == \"usernoted\" AND eventMessage BEGINSWITH \"Presenting\" AND eventMessage CONTAINS \"ScriptEditor2\""
+                // The app does it when it is connected and may, and otherwise the
+                // guard, which does not have a name of its own there.
+                "--predicate", "process == \"usernoted\" AND eventMessage BEGINSWITH \"Presenting\" "
+                    + "AND (eventMessage CONTAINS \"ScriptEditor2\" OR eventMessage CONTAINS \"app:\\\"com.JH.MassKillGuard\\\"\")"
             ).output.split(separator: "\n").filter { $0.contains("Presenting") }
             try expectEqual(entries.count, 1, "notifications about \(patterns)")
             withExtendedLifetime(guardian) {}
