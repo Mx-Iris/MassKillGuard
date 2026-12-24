@@ -71,6 +71,17 @@ struct SetupModelTests {
         #expect(removed.steps[0].action == .installExtension)
     }
 
+    @Test("notifications that nobody would see count as turned off", arguments: [
+        (NotificationSettings(isAllowed: false, showsBanners: false, isListed: false), false, NotificationPermission.undecided),
+        (NotificationSettings(isAllowed: false, showsBanners: true, isListed: true), true, .denied),
+        (NotificationSettings(isAllowed: true, showsBanners: false, isListed: false), true, .denied),
+        (NotificationSettings(isAllowed: true, showsBanners: false, isListed: true), true, .allowed),
+        (NotificationSettings(isAllowed: true, showsBanners: true, isListed: false), true, .allowed),
+    ])
+    func notificationPermission(settings: NotificationSettings, isDecided: Bool, permission: NotificationPermission) {
+        #expect(NotificationPermission(settings, isDecided: isDecided) == permission)
+    }
+
     @Test("an extension that was turned off leads to System Settings")
     func turnedOff() throws {
         let setup = try setup { $0.activationHasFinished(needsRestart: false) }

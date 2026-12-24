@@ -79,6 +79,53 @@ struct ExtensionActivationTests {
         #expect(activation.state == .waitingForApproval)
     }
 
+    @Test("one that the user has deleted in System Settings is not installed again by itself")
+    func deletedElsewhere() throws {
+        var activation = try activation()
+        _ = try activation.needsActivation(given: [Copy(version: version("2026.1224.2105"), isEnabled: true)])
+        #expect(try activation.installedVersion == version("2026.1224.2105"))
+
+        // Without and with the copy that stays until the next restart, in the same process and after
+        // the app was opened again.
+        for copies in try [[], [Copy(version: version("2026.1224.2105"), isEnabled: true, isUninstalling: true)]] {
+            for var activation in try [
+                activation,
+                ExtensionActivation(bundledVersion: version("2026.1224.2105"), installedVersion: activation.installedVersion),
+            ] {
+                let isNeeded = activation.needsActivation(given: copies)
+                #expect(!isNeeded)
+                #expect(activation.state == .notInstalled)
+                #expect(try activation.removedVersion == version("2026.1224.2105"))
+
+                activation.forgetRemoval()
+                let isNeededNow = activation.needsActivation(given: copies)
+                #expect(isNeededNow)
+            }
+        }
+    }
+
+    @Test("when nobody can tell what the system has, one that was installed before is not asked for again")
+    func installedWithoutKnowing() throws {
+        var activation = try ExtensionActivation(bundledVersion: version("2026.1224.2105"), installedVersion: version("2026.1224.2105"))
+        let isNeeded = activation.activatesWithoutKnowing()
+        #expect(!isNeeded)
+        // If it was turned off, the app says where to turn it on.
+        #expect(try activation.state == .active(version("2026.1224.2105")))
+
+        var newer = try ExtensionActivation(bundledVersion: version("2026.1225.1"), installedVersion: version("2026.1224.2105"))
+        let isNewerNeeded = newer.activatesWithoutKnowing()
+        #expect(isNewerNeeded)
+    }
+
+    @Test("a request that another one has replaced changes nothing")
+    func replacedRequest() throws {
+        var activation = try activation()
+        _ = activation.needsActivation(given: [])
+        activation.needsApproval()
+        activation.activationHasFailed(.superseded)
+        #expect(activation.state == .waitingForApproval)
+    }
+
     @Test("an app without an extension activates none")
     func notIncluded() {
         var activation = ExtensionActivation(bundledVersion: nil)
