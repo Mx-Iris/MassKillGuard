@@ -1,0 +1,272 @@
+#!/bin/zsh -f
+# Checks the app in a macOS virtual machine: that it connects, that it shows what the guard does,
+# that it comes back after a crash of the extension, and that nothing depends on it.
+#
+#   check-app.zsh <user@host> [options]
+#
+#   --output <directory>         Where the pictures of the interface go. Without it none are taken.
+#   --update                     First build the app and install it there.
+#   --scratch-path <path>        Where SwiftPM builds, with --update.
+#   --derived-data-path <path>   Where Xcode builds, with --update.
+#
+# The app and its extension have to be installed and allowed there already, which
+# check-installation.zsh does once. After a change --update is enough: it installs the new version
+# over the old one, and nobody has to allow it again.
+#
+# Nothing is ever run on this Mac; it only builds. The virtual machine needs its user logged in at
+# the screen, key-based ssh, and sudo without a password.
+#
+# The app says in the system log what it shows, and that is what this reads. How it looks is for
+# somebody to see: the pictures have no glass, and nobody clicks on anything.
+#
+# At the end the settings and a pause are as they were, and the app is open.
+#
+# Exit status: 0 when all went well.
+
+set -u
+application=/Applications/MassKillGuard.app
+extension=com.JH.MassKillGuard.Extension
+settings="/Library/Application Support/MassKillGuard/Configuration.json"
+pause=/var/db/mass-kill-guard/pause
+remoteDirectory=mass-kill-guard-app-check
+
+# MARK: - What runs in the virtual machine
+
+# This file is sent there and called with --inside.
+
+result=0
+expect() { # <description> <command> [<argument> ...]
+    local description=$1; shift
+    # Not in a subshell, because the commands remember how far they have read.
+    if "$@" > output 2>&1; then
+        print "PASS  $description"
+    else
+        print "FAIL  $description"
+        tail -12 output | sed 's/^/      /'
+        result=1
+    fi
+}
+
+# What the app has said since the check began, each line with the second of the day before it.
+appLines() {
+    sudo /usr/bin/log show --start $startTime --style compact \
+        --predicate 'subsystem == "local.mass-kill-guard" AND process == "MassKillGuard" AND eventMessage BEGINSWITH "app: "' 2> /dev/null \
+        | sed -nE 's/^[0-9-]+ ([0-9]+):([0-9]+):([0-9.]+) .*\] (app: .*)$/\1 \2 \3 \4/p' \
+        | awk '{ time = $1 * 3600 + $2 * 60 + $3; $1 = $2 = $3 = ""; sub(/^ +/, ""); printf "%.3f %s\n", time, $0 }'
+}
+
+# The number of the last line that somebody has waited for.
+seen=0
+# Waits for a line after that one, and remembers when it was written.
+waitFor() { # <pattern> [<seconds>]
+    local lines=() index deadline=$((SECONDS + ${2:-15}))
+    while true; do
+        lines=(${(f)"$(appLines)"})
+        for ((index = seen + 1; index <= $#lines; index++)); do
+            if [[ ${lines[index]#* } == ${~1} ]]; then
+                seen=$index matchTime=${lines[index]%% *}
+                return 0
+            fi
+        done
+        (( SECONDS < deadline )) || break
+        sleep 0.3
+    done
+    print "nothing like '$1' among:"
+    print -l -- ${lines[seen + 1,-1]}
+    return 1
+}
+
+# Changes something with the command line and waits until the app shows it.
+shows() { # <state> <argument of the command line> ...
+    sudo mass-kill-guard "${@:2}" || return 1
+    waitFor "app: state=$1 build=$version"
+}
+
+extensionProcess() { pgrep -f "^/Library/SystemExtensions/[^ ]*/$extension\$"; }
+appProcess() { pgrep -f "^$application/Contents/MacOS/MassKillGuard( |\$)"; }
+
+openApp() {
+    # The app belongs to the user at the screen, not to this connection.
+    sudo launchctl asuser $(id -u) sudo -n -u $(whoami) /usr/bin/open $application
+}
+
+quitApp() {
+    local process=$(appProcess)
+    [[ -z $process ]] || kill ${(f)process}
+    for attempt in {1..50}; do [[ -z $(appProcess) ]] && return 0; sleep 0.1; done
+    print "the app still runs"
+    return 1
+}
+
+# After a crash the app either never said that the extension is away, because it was back that soon,
+# or said so within five seconds.
+crashShowsInTime() {
+    local lost back away=
+    sudo kill -KILL $(extensionProcess) || return 1
+    waitFor 'app: connection=lost' || return 1
+    lost=$matchTime
+    local first=$seen
+    waitFor 'app: connection=established' 60 || return 1
+    back=$matchTime
+    # The app goes on saying that nothing runs for three seconds, so that it can be read.
+    sleep 4
+    local lines=(${(f)"$(appLines)"})
+    lines=(${lines[first + 1,-1]})
+    local absences=(${(M)lines:#* app: state=not-running *}) states=(${(M)lines:#* app: state=*})
+    away=${absences[1]%% *}
+    print "the extension was away for $((back - lost)) seconds" | tee absence
+    if [[ -n $away ]]; then
+        print "the app said so after $((away - lost)) seconds" | tee -a absence
+        (( away - lost <= 5 )) || return 1
+        [[ ${states[-1]} == *"state=protecting build=$version" ]] \
+            || { print "it does not protect again:"; print -l -- $lines; return 1; }
+    else
+        (( back - lost <= 5 )) || { print "the app has not said so"; return 1; }
+    fi
+}
+
+# Six programs that nobody misses. A copy of the same program at another place is another program.
+startTargets() {
+    mkdir targets
+    for number in {1..6}; do
+        cp /bin/sleep targets/target-$number
+        # Without a parent, as if somebody else had started them.
+        ( targets/target-$number 600 > /dev/null 2>&1 < /dev/null & )
+    done
+    for attempt in {1..50}; do (( $(targetCount) == 6 )) && return 0; sleep 0.1; done
+    print "only $(targetCount) of 6 programs have started"
+    return 1
+}
+targetCount() { pgrep -x 'target-[1-6]' | wc -l; }
+# One after the other with a signal that the guard does not care about.
+endTargets() { for process in $(pgrep -x 'target-[1-6]'); do kill -USR1 $process; done; }
+
+massKillIsStopped() {
+    pkill -x 'target-[1-6]'
+    local exitStatus=$?
+    sleep 0.3
+    print "pkill ended with $exitStatus, and $(targetCount) of 6 programs are left"
+    (( exitStatus == 137 && $(targetCount) == 6 ))
+}
+
+eventReachesApp() {
+    massKillIsStopped && waitFor 'app: event outcome=stopped command=*target-*'
+}
+
+interfaceIsDrawn() {
+    mkdir pictures
+    sudo launchctl asuser $(id -u) sudo -n -u $(whoami) \
+        $application/Contents/MacOS/MassKillGuard --render-interface $PWD/pictures || return 1
+    for state in protecting observing paused not-running; do
+        for needed in window-$state-{light,dark}.png menu-$state.txt; do
+            [[ -s pictures/$needed ]] || { print "there is no $needed"; return 1; }
+        done
+    done
+    # An item that can be chosen and does nothing.
+    ! grep -F '(does nothing)' pictures/menu-*.txt
+}
+
+restore() {
+    endTargets
+    for file in $settings $pause; do
+        if [[ -e saved-${file:t} ]]; then
+            sudo cp -p saved-${file:t} new-${file:t} && sudo mv new-${file:t} $file
+        else
+            sudo rm -f $file
+        fi
+    done
+    [[ -n $(appProcess) ]] || openApp
+    cd && sudo rm -rf $remoteDirectory
+}
+
+if [[ ${1:-} == --inside ]]; then
+    takesPictures=$2
+    # The standard output is for the pictures, so everything that somebody should read goes to the
+    # standard error.
+    exec 3>&1 >&2
+    path=(/usr/local/bin $path)
+    cd ${0:A:h} || exit 1
+    if ! mass-kill-guard status > /dev/null || [[ -z $(extensionProcess) || ! -d $application ]]; then
+        print "The app is not installed there, or nobody has allowed its extension. Run check-installation.zsh first."
+        exit 1
+    fi
+    version=$(plutil -extract CFBundleVersion raw $application/Contents/Info.plist)
+    startTime=$(date '+%Y-%m-%d %H:%M:%S')
+    for file in $settings $pause; do [[ -e $file ]] && sudo cp -p $file saved-${file:t}; done
+    trap restore EXIT
+    trap 'exit 1' INT TERM HUP
+
+    print "checking version $version"
+    quitApp
+    sudo mass-kill-guard resume > /dev/null
+    sudo mass-kill-guard observe > /dev/null
+    openApp
+    expect 'the app connects to the extension' waitFor 'app: connection=established' 30
+    expect 'it knows that signals are only recorded' waitFor "app: state=observing build=$version"
+    expect 'it shows when signals are stopped too' shows protecting enforce
+    expect 'it shows a pause' shows paused pause --for 60
+    expect 'it shows the end of a pause' shows protecting resume
+    expect 'it shows a short pause' shows paused pause --for 3
+    expect 'it shows that this one is over by itself' waitFor "app: state=protecting build=$version"
+    expect 'it connects again after a crash of the extension, and says in time that it was away' crashShowsInTime
+    [[ -e absence ]] && sed 's/^/      /' absence
+    expect 'six programs run' startTargets
+    expect 'a mass kill is stopped, and the app hears of it' eventReachesApp
+    expect 'the app can be ended' quitApp
+    expect 'without the app a mass kill is stopped all the same' massKillIsStopped
+    if $takesPictures; then
+        expect 'the app draws its interface without opening anything' interfaceIsDrawn
+        [[ -d pictures ]] && tar -C pictures -cf - . >&3
+    fi
+    exit $result
+fi
+
+# MARK: - What runs on this Mac
+
+repositoryDirectory=${0:A:h:h}
+usage="usage: check-app.zsh <user@host> [--output <directory>] [--update] [--scratch-path <path>] [--derived-data-path <path>]"
+host=${1:?$usage}; shift
+output= updates=false buildOptions=()
+while (( $# )); do
+    case $1 in
+        --output) output=${2:?$usage}; shift 2 ;;
+        --update) updates=true; shift ;;
+        --scratch-path | --derived-data-path) buildOptions+=($1 ${2:?$usage}); shift 2 ;;
+        *) print -u2 "unknown option: $1"; exit 64 ;;
+    esac
+done
+connection=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15)
+
+# Before the build, so that nobody waits for nothing.
+facts=$(ssh $connection $host 'sysctl -n kern.hv_vmm_present; [[ $(stat -f %Su /dev/console) == $(whoami) ]] && print 1 || print 0; sudo -n true && print 1') \
+    || { print -u2 "cannot use $host"; exit 1; }
+[[ $facts == $'1\n1\n1' ]] || {
+    print -u2 "$host has to be a virtual machine with its user logged in at the screen and sudo without a password"
+    exit 1
+}
+
+staging=$(mktemp -d ${TMPDIR:-/tmp}/mass-kill-guard.XXXXXX)
+trap 'rm -r $staging' EXIT
+trap 'exit 1' INT TERM HUP
+mkdir $staging/payload $staging/pictures
+cp ${0:A} $staging/payload/
+
+prepare="sudo rm -rf $remoteDirectory && mkdir $remoteDirectory && tar -xf - -C $remoteDirectory"
+if $updates; then
+    $repositoryDirectory/install.sh --build-only $staging/payload/products $buildOptions > $staging/build.log 2>&1 \
+        || { tail -30 $staging/build.log; exit 1; }
+    cp $repositoryDirectory/install.sh $staging/payload/
+    tar -C $staging/payload -cf - . \
+        | ssh $connection $host "$prepare && cd $remoteDirectory && ./install.sh --products products && rm -rf products" || exit 1
+    prepare="tar -xf - -C $remoteDirectory"
+    rm -rf $staging/payload/{products,install.sh}
+fi
+
+# One connection for everything: this file goes in, and the pictures come out.
+tar -C $staging/payload -cf - . \
+    | ssh $connection $host "$prepare && $remoteDirectory/check-app.zsh --inside ${${output:+true}:-false}" > $staging/pictures.tar
+result=$pipestatus[2]
+if [[ -n $output && -s $staging/pictures.tar ]]; then
+    mkdir -p $output && tar -C $output -xf $staging/pictures.tar && print "the pictures are in ${output:A}" || result=1
+fi
+exit $result

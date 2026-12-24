@@ -6,6 +6,7 @@ import MassKillGuardInterface
 import os
 import ProcessInformationCore
 import Testing
+import TestingSupport
 
 // MARK: - Support
 

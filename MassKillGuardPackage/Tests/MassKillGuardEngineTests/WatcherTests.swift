@@ -5,6 +5,7 @@ import Foundation
 import MassKillGuardInterface
 import os
 import Testing
+import TestingSupport
 
 /// Writes into a file without replacing it, as `tee` does.
 func writeInPlace(_ text: String, to url: URL) throws {

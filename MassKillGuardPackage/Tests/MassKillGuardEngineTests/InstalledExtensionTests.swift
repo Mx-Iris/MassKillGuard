@@ -2,6 +2,7 @@ import Foundation
 @testable import MassKillGuardEngine
 import MassKillGuardInterface
 import Testing
+import TestingSupport
 
 /// Stands in for the extension.
 private final class FakeService: NSObject, NSXPCListenerDelegate, GuardServiceProtocol, Sendable {

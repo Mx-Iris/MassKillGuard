@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+ <defs>
+  <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+   <stop offset="0" stop-color="#FFFFFF"/>
+   <stop offset="1" stop-color="#DCE6F7"/>
+  </linearGradient>
+ </defs>
+ <g id="shield">
+  <!-- what stands in front of them -->
+  <path d="M512 164 C590 226 690 258 792 264 C812 265 824 278 824 298 L824 500 C824 676 706 800 530 866 C518 870 506 870 494 866 C318 800 200 676 200 500 L200 298 C200 278 212 265 232 264 C334 258 434 226 512 164 Z" fill="url(#metal)"/>
+ </g>
+</svg>

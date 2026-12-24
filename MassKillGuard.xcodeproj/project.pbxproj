@@ -7,8 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		D5A000000000000000000060 /* MassKillGuardAppCore in Frameworks */ = {isa = PBXBuildFile; productRef = D5A000000000000000000070 /* MassKillGuardAppCore */; };
-		D5A000000000000000000061 /* MassKillGuardInterface in Frameworks */ = {isa = PBXBuildFile; productRef = D5A000000000000000000071 /* MassKillGuardInterface */; };
+		D5A000000000000000000060 /* MassKillGuardApp in Frameworks */ = {isa = PBXBuildFile; productRef = D5A000000000000000000070 /* MassKillGuardApp */; };
 		D5A000000000000000000062 /* MassKillGuardEngine in Frameworks */ = {isa = PBXBuildFile; productRef = D5A000000000000000000072 /* MassKillGuardEngine */; };
 		D5A000000000000000000063 /* MassKillGuardInterface in Frameworks */ = {isa = PBXBuildFile; productRef = D5A000000000000000000073 /* MassKillGuardInterface */; };
 		D5A000000000000000000064 /* com.JH.MassKillGuard.Extension.systemextension in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = D5A000000000000000000012 /* com.JH.MassKillGuard.Extension.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -75,8 +74,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				D5A000000000000000000060 /* MassKillGuardAppCore in Frameworks */,
-				D5A000000000000000000061 /* MassKillGuardInterface in Frameworks */,
+				D5A000000000000000000060 /* MassKillGuardApp in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -133,8 +131,7 @@
 			);
 			name = MassKillGuard;
 			packageProductDependencies = (
-				D5A000000000000000000070 /* MassKillGuardAppCore */,
-				D5A000000000000000000071 /* MassKillGuardInterface */,
+				D5A000000000000000000070 /* MassKillGuardApp */,
 			);
 			productName = MassKillGuard;
 			productReference = D5A000000000000000000011 /* MassKillGuard.app */;
@@ -248,6 +245,7 @@
 		D5A000000000000000000040 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -272,6 +270,7 @@
 		D5A000000000000000000041 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -425,13 +424,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		D5A000000000000000000070 /* MassKillGuardAppCore */ = {
+		D5A000000000000000000070 /* MassKillGuardApp */ = {
 			isa = XCSwiftPackageProductDependency;
-			productName = MassKillGuardAppCore;
-		};
-		D5A000000000000000000071 /* MassKillGuardInterface */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = MassKillGuardInterface;
+			productName = MassKillGuardApp;
 		};
 		D5A000000000000000000072 /* MassKillGuardEngine */ = {
 			isa = XCSwiftPackageProductDependency;

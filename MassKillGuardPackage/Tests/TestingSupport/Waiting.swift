@@ -1,19 +1,21 @@
 import os
 
 /// Remembers what happened on whatever thread.
-final class Recorder<Value: Sendable>: Sendable {
+package final class Recorder<Value: Sendable>: Sendable {
     private let state = OSAllocatedUnfairLock(initialState: [Value]())
 
-    var values: [Value] {
+    package init() {}
+
+    package var values: [Value] {
         state.withLock { $0 }
     }
 
-    func add(_ value: Value) {
+    package func add(_ value: Value) {
         state.withLock { $0.append(value) }
     }
 
     /// Returns everything and forgets it.
-    func removeAll() -> [Value] {
+    package func removeAll() -> [Value] {
         state.withLock { values in
             defer { values = [] }
             return values
@@ -21,8 +23,8 @@ final class Recorder<Value: Sendable>: Sendable {
     }
 }
 
-/// Waits until something is true that another thread sees to.
-func eventually(_ condition: () -> Bool) async -> Bool {
+/// Waits until something is true that somebody else sees to.
+package func eventually(_ condition: () -> Bool) async -> Bool {
     for _ in 0 ..< 1000 {
         if condition() {
             return true
