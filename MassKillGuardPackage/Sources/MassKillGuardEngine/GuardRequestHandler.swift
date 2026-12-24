@@ -1,4 +1,5 @@
 import Foundation
+import MassKillGuardCore
 import MassKillGuardInterface
 import os
 
