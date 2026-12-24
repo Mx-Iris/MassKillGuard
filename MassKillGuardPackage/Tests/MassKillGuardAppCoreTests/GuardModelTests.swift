@@ -18,8 +18,9 @@ final class ModelFixture {
     }
 
     let clock = ManualClock()
-    /// The time on the wall when the clock begins.
-    nonisolated static let start = Date(timeIntervalSince1970: 1_800_000_000)
+    /// The time on the wall when the clock begins: noon in Greenwich on 15 January
+    /// 2027. Whether an hour before ten has a zero in front is up to the system.
+    nonisolated static let start = Date(timeIntervalSince1970: 1_800_014_400)
     let log: URL
     let model: GuardModel
     private let opener: Opener
@@ -62,10 +63,9 @@ struct GuardModelTests {
     @Test("each state has a summary of its own", arguments: [
         (GuardStatus.fixture(), GuardModel.State.protecting, "Protecting this Mac", []),
         (.fixture(mode: .observe), .observing, "Protecting this Mac", ["Signals: only recorded"]),
-        // 2027-01-15 08:00 in Greenwich, and half an hour.
         (
             .fixture(mode: .observe, pausedUntil: ModelFixture.start + 1800), .paused(until: ModelFixture.start + 1800),
-            "Paused until 08:30", []
+            "Paused until 12:30", []
         ),
         (.fixture(pausedUntil: ModelFixture.start - 1), .protecting, "Protecting this Mac", []),
         (.fixture(problem: "It is no JSON."), .protecting, "Protecting this Mac", ["The standard settings apply: It is no JSON."]),
@@ -189,7 +189,7 @@ struct GuardModelTests {
         let fixture = try ModelFixture()
         var event = LoggedEvent.fixture()
         event.date = ModelFixture.start - 3600
-        #expect(fixture.model.time(of: event) == "07:00")
+        #expect(fixture.model.time(of: event) == "11:00")
         event.date = ModelFixture.start - 86400
         #expect(fixture.model.time(of: event).contains("14 Jan 2027"))
     }

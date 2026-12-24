@@ -125,8 +125,10 @@ struct InterfaceRenderer {
             throw RenderingError(errorDescription: "There is no picture of the window.")
         }
         frameView.cacheDisplay(in: frameView.bounds, to: representation)
+        let image = NSImage(size: frameView.bounds.size)
+        image.addRepresentation(representation)
         return picture(size: frameView.bounds.size, appearance: appearance, background: .windowBackgroundColor) {
-            representation.draw(in: frameView.bounds)
+            draw(image, in: frameView.bounds)
         }
     }
 
@@ -141,17 +143,30 @@ struct InterfaceRenderer {
             for (index, state) in states.enumerated() {
                 for (pointSize, centerY) in [(15.0, 85.0), (40.0, 40.0)] {
                     let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
-                        .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+                        .applying(.preferringMonochrome())
                     guard let image = state.image(description: "")?.withSymbolConfiguration(configuration) else {
                         continue
+                    }
+                    // Like the menu bar, which keeps the holes. A palette of a
+                    // single colour would fill them.
+                    let tintedImage = NSImage(size: image.size, flipped: false) { frame in
+                        image.draw(in: frame)
+                        color.setFill()
+                        frame.fill(using: .sourceAtop)
+                        return true
                     }
                     let origin = NSPoint(
                         x: 80 * Double(index) + 40 - image.size.width / 2, y: centerY - image.size.height / 2
                     )
-                    image.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
+                    draw(tintedImage, in: NSRect(origin: origin, size: image.size))
                 }
             }
         }
+    }
+
+    /// Draws an image the right way up, although the renderer begins at the top.
+    private static func draw(_ image: NSImage, in frame: NSRect) {
+        image.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
     private static func picture(
