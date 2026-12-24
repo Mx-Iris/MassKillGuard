@@ -396,21 +396,21 @@ app 需要 `com.apple.developer.system-extension.install`，扩展需要 `com.ap
 
 所有测试只在虚拟机里跑；编译放在没有人用的那台 Mac 上。会真的成片杀进程的检查只用 26.6.2 那台。界面的截图用 app 的调试参数把窗口画成图片（从 ssh 截不了虚拟机的屏幕）；玻璃效果和点击这类图片里看不出来的，写「要你看」。
 
-1. **拆包，行为不变** —— 移动现有的包，拆出 `Interface`、`Engine`、`GuardEngine`
+1. **拆包，行为不变**（已验证） —— 移动现有的包，拆出 `Interface`、`Engine`、`GuardEngine`
    - 依赖：无
    - 行为：`daemon` 照旧拦 `pkill`；子进程照旧比对正则；命令行输出一个字不变
    - 验收：`run-virtual-machine-checks.zsh` 在 26.6.2 上加 `--allow-dangerous` 跑 → 退出码 0，26 项真实检查与 66 项单元测试全过
-   - 证据：
-2. **限时暂停** —— `Pause`、两层的判断顺序、`pause` / `resume`
+   - 证据：`b271e0d` 上 `run-virtual-machine-checks.zsh vm@… --allow-dangerous` → `37 passed, 0 failed`（原有 26 项全过），单元测试 54 + 77 项全过；`check-installation.zsh vm@… --restart` → 退出码 0，11 项 PASS
+2. **限时暂停**（已验证） —— `Pause`、两层的判断顺序、`pause` / `resume`
    - 依赖：步骤 1
    - 行为：暂停中的 `pkill` 会执行并记成 `paused`；到点后自动恢复拦截；超过 1 小时的参数被拒绝；暂停期间不消耗放行；重启守卫后暂停仍有效；不是 root 不能暂停
    - 验收：`run-virtual-machine-checks.zsh --only pause` → 退出码 0，其中一项等暂停过期后再杀、被拦
-   - 证据：
-3. **对外服务与密码** —— `GuardServiceProtocol`、`GuardServiceHost`、`AuthorizationGate`、`GuardContext.report`
+   - 证据：同一次运行里 7 项暂停检查全过，包括 `after a pause has run out a pkill is stopped again` 与 `a loop that outlasts a pause is stopped from then on, and the log has both`
+3. **对外服务与密码**（已验证） —— `GuardServiceProtocol`、`GuardServiceHost`、`AuthorizationGate`、`GuardContext.report`
    - 依赖：步骤 2
    - 行为：没有凭据、凭据是乱写的、取消密码框时放行都失败；写入时设置不合法就不写；没有 app 答复时 2 秒后改用 `osascript`；app 断开后不再等它；有人先放了宽松的同名权限项会被改回来
    - 验收：单元测试（匿名监听、替换掉密码核验）；真实检查以 root 直接调 `AuthorizationGate`：没有密码的凭据被拒，宽松的同名权限项被改回来 → 退出码 0
-   - 证据：
+   - 证据：同一次运行里 4 项 `authorization:` 检查全过，包括 `without a password nobody gets through, not even root` 与 `a permissive right that somebody has put there is corrected`；`MassKillGuardEngineTests` 77 项全过
 4. **系统扩展与安装** —— `xcodeproj`、扩展、`ExtensionActivator`、`install.sh`、检查的 `--installed`
    - 依赖：步骤 3
    - 行为：装好并允许后 `pkill` 被拦；再装一次直接替换、不用重新允许；`kill -KILL` 扩展后自己回来；重启后自己起来、设置还在；普通用户不带凭据请求放行会失败；扩展在运行时 `daemon` 拒绝启动；旧的后台服务被停掉并删除，设置与日志还在
