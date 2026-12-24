@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 防大批量杀进程的后台工具：初始设计</title>
+<title>0001 - 防大批量杀进程的后台工具：初始设计</title>
 <style id="proposal-page-style">
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
@@ -177,13 +177,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 防大批量杀进程的后台工具：初始设计</h1>
+  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">0001</span></p>
+  <h1><span class="proposal-number">0001</span> 防大批量杀进程的后台工具：初始设计</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-24</dd></div>
     <div><dt>项目类型</dt><dd>App（命令行与后台服务）</dd></div>
-    <div><dt>原文</dt><dd><code>draft-mass-kill-guard-initial-design.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0001-mass-kill-guard-initial-design.md</code></dd></div>
   </dl>
 </header>
 
@@ -215,7 +215,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="decide">
   <h2>要你定</h2>
   <div class="callout">
-    <p class="callout-title">已实现，等你安装和试用</p>
+    <p class="callout-title">已实现，用户在虚拟机里试过没有问题</p>
     <ol>
       <li>启动层（<code>pkill</code>、<code>killall</code>）装上就拦；信号层先只记录几天，确认没有误伤后运行 <code>sudo mass-kill-guard enforce</code> 打开。</li>
       <li>放行要管理员密码，所以 agent 不能自己放行。</li>
@@ -582,13 +582,15 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 </tbody></table></div>
 <ul>
 <li><strong>恶意正则</strong>：4 条同时跑（两条吃内存、一条骗过估算、一条算几分钟），期间启动 10 个从没启动过的程序共不到 8 秒，守卫内存不超过 200 MB，之后照常拦。</li>
-<li><strong>没做的</strong>：通知的文字没有人看过，只从系统日志确认弹出过一次；在真机上的误拦情况要装了才知道。</li>
+<li><strong>在 macOS 27.2 上试用</strong>：拦下 8 种程序的 <code>pkill</code> 一个都不死，放行后 8 个都结束，循环 <code>kill</code> 死 4 个后拦住；用户自己试过，没有问题。</li>
+<li><strong>没做的</strong>：没有装到真机上，平时用会不会误拦还不知道。</li>
 </ul>
 </section>
 
 <section id="follow-ups">
   <h2>后续项</h2>
 <ul>
+<li><strong>图形界面与系统扩展</strong>：用户试用后定的下一步：真正日常使用之前，先做成带图形界面的 app，由系统扩展来拦。另起提案。</li>
 <li><strong>装到公司那台</strong>：swift-endpoint-security 已有私有远端，那台有了两个仓库的检出就能装；要不要装由用户决定。</li>
 <li><strong>告诉 agent 为什么被拦</strong>：agent 只看得到 <code>Killed: 9</code>。可以加一个 hook，在命令以 137 结束时查日志、把原因讲给它。先看通知够不够用。</li>
 </ul>
@@ -596,7 +598,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 
 <section id="log">
   <h2>决策日志</h2>
-<details><summary>17 条，最近一条：建 GitHub 私有仓库并推送 main</summary><div class="details-body">
+<details><summary>18 条，最近一条：Implemented</summary><div class="details-body">
 <div class="table-wrap"><table><thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead><tbody>
 <tr><td>2026-12-23</td><td>Created as Draft</td><td>一条写错的 <code>pkill</code> 杀掉 260 个进程，现有的命令行拦截看不到脚本里的</td></tr>
 <tr><td>2026-12-23</td><td>单独做一个工具，要能拦，不只是记录</td><td>用户选择</td></tr>
@@ -615,6 +617,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 <tr><td>2026-12-23</td><td>规则的数字写 0 表示关掉</td><td>按字面比较会变成拒绝一切</td></tr>
 <tr><td>2026-12-23</td><td>实现完成，待用户看过后收尾</td><td>7 步与事故重演都已验证；装到 Ultra 上由用户自己运行安装命令。配套文档为使用指南、实现说明、已裁决的审查发现；没有需要登记的新术语</td></tr>
 <tr><td>2026-12-24</td><td>建 GitHub 私有仓库并推送 <code>main</code></td><td>用户选择，让两台 Mac 的代码一致，取代「只提交到本地仓库」；swift-endpoint-security 同时有了远端</td></tr>
+<tr><td>2026-12-24</td><td>Implemented</td><td>用户在 macOS 27.2 虚拟机里试过，没有问题。不直接装到两台 Mac 上，先做图形界面与系统扩展（见后续项）</td></tr>
 </tbody></table></div>
 </div></details>
 </section>

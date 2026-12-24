@@ -1,6 +1,6 @@
 # MassKillGuard：实现说明
 
-> 配套提案见 [防大批量杀进程的后台工具：初始设计](../Evolutions/draft-mass-kill-guard-initial-design.md)。
+> 配套提案见 [防大批量杀进程的后台工具：初始设计](../Evolutions/0001-mass-kill-guard-initial-design.md)。
 > 面向维护者，记下从代码里看不出、改错了会出事的决定。
 
 ## 关键决定
