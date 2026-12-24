@@ -80,7 +80,7 @@
 
 **命令行**保留全部子命令，再加 `pause` 与 `resume`，仍装在只有 root 能写的目录，不放进 app 包（`/Applications` 对管理员组可写，用 `sudo` 运行那里的程序等于把 root 交出去）。它照旧直接读写文件，和 app 看到的是同一份事实。隐藏的 `daemon` 子命令留给虚拟机检查用，检测到扩展在运行就拒绝启动：两边同时拦，一次放行会不够用。
 
-**安装**：`install.sh` 编译、临时签名、装到 `/Applications`（归 root 所有）、停掉并删除第一版的后台服务、打开 app。app 发现包里的扩展比正在运行的新，就请系统替换。版本号取编译时刻，保证每次都更大。**卸载**：`install.sh --uninstall` 先让 app 弹密码框停用扩展，确认停掉了再删文件；停不掉就什么都不删。
+**安装**：`install.sh` 编译、临时签名、装到 `/Applications`（归 root 所有）、停掉并删除第一版的后台服务、打开 app。app 发现包里的扩展比正在运行的新，就请系统替换。版本号取编译时刻（UTC），保证每次都更大。**卸载**：`install.sh --uninstall` 先让 app 弹密码框停用扩展，确认停掉了再删文件；停不掉就什么都不删。
 
 **以后换正式签名**：bundle identifier 现在就用正式的。拿到 Apple 的权限后，只换证书、描述文件，再给扩展加一条「对方必须是同一 Team ID」的检查。
 
@@ -100,7 +100,7 @@
 | 文件 / 类型 | 动作 | 改什么 | 为什么 | 步骤 |
 |---|---|---|---|---|
 | `MassKillGuardPackage/` | 移动 | 现有的包整体移进来 | 工程文件和包放在同一层，Xcode 会混淆 | 1 |
-| `MassKillGuardPackage/Package.swift` | 修改 | 新增 `MassKillGuardInterface`、`MassKillGuardEngine`、`MassKillGuardAppCore`、`MassKillGuardUI`、`MassKillGuardApp`；加 UIFoundation、AppKitPlus、swift-navigation、SnapKit | 扩展、app、命令行要共用代码 | 1、5 |
+| `MassKillGuardPackage/Package.swift` | 修改 | 新增 `MassKillGuardInterface`、`MassKillGuardEngine`、`MassKillGuardAppCore`、`MassKillGuardUI`、`MassKillGuardApp`；加 UIFoundation、AppKitPlus、swift-navigation、SnapKit | 扩展、app、命令行要共用代码 | 1、4、5 |
 | `Sources/MassKillGuardInterface/LoggedEvent.swift` | 移动 | 从 `EventLog.swift` 拆出；`Outcome` 加 `paused` | app 也要读 | 1、2 |
 | `Sources/MassKillGuardInterface/GuardConfiguration.swift` · `GuardConfiguration` | 移动 | 只移数据，`ConfigurationStore` 去 Engine | 同上 | 1 |
 | `Sources/MassKillGuardInterface/GuardPaths.swift` · `EventLogReader` | 移动 / 新增 | 路径加 `pause`；读日志的部分从 `EventLog` 拆出 | app 直接读日志文件，它本来就人人可读 | 1、2 |
@@ -114,6 +114,8 @@
 | `GuardContext.report` | 修改 | 先交给 `GuardServiceHost`，没人答再走 `UserNotifier` | 通知不能丢 | 3 |
 | `Sources/mass-kill-guard/ControlCommands.swift` · `PauseCommand`、`ResumeCommand` | 新增 | `pause --for <秒>`、`resume`；`status` 显示暂停到几点 | 界面坏了也有退路 | 2 |
 | `Sources/mass-kill-guard/Daemon.swift` · `Daemon` | 修改 | 改调 `GuardEngine`；扩展在运行时拒绝 | 不能两边同时拦 | 1、4 |
+| `Sources/MassKillGuardEngine/InstalledExtension.swift` · `InstalledExtension` | 新增 | 问扩展的 Mach 服务，看它在不在运行 | 只有 root 能登记那个服务，别人冒充不了 | 4 |
+| `Sources/MassKillGuardAppCore/` · `ExtensionVersion`、`ExtensionActivation` | 新增 | 比较版本；激活状态怎么变 | app target 里的代码单元测试够不着 | 4 |
 | `Sources/MassKillGuardAppCore/` · `GuardConnection`、`GuardModel`、`EventListModel`、`SettingsModel`、`SetupModel` | 新增 | 连接与重连；各界面的状态 | 不依赖 AppKit，可单独测 | 5–8 |
 | `Sources/MassKillGuardUI/`、`Sources/MassKillGuardApp/` | 新增 | 只做再导出 | 壳只 `import MassKillGuardApp` | 5 |
 | `Tests/MassKillGuardEngineTests/`、`Tests/MassKillGuardAppCoreTests/` | 新增 | 现有 `MassKillGuardTests` 并入前者 | 跟着模块走 | 1–8 |
@@ -125,7 +127,7 @@
 | `MassKillGuard/Settings/` · `SettingsWindowController`、`SettingsViewController` | 新增 | 设置窗口 | — | 7 |
 | `MassKillGuard/AuthorizationRequester.swift` | 新增 | 做出交给扩展的授权凭据 | — | 7 |
 | `MassKillGuard/Notifications/NotificationController.swift` | 新增 | 发通知，处理两个按钮 | — | 8 |
-| `install.sh` | 修改 | 编译 app 与命令行、由内到外签名、装、迁移旧服务；卸载先停用扩展；`--products <目录>` 装编好的 | 编译和安装常常不在同一台 | 4、9 |
+| `install.sh` | 修改 | 编译 app 与命令行、由内到外签名、装、迁移旧服务；卸载先停用扩展；`--build-only <目录>` 只编译，`--products <目录>` 装编好的 | 编译和安装常常不在同一台 | 4、9 |
 | `local.mass-kill-guard.plist` | 删除 | — | 不再有后台服务 | 9 |
 | `Sources/mass-kill-guard-checks/` | 修改 | 加暂停与密码核验的检查；加 `--installed`：不自己起守卫，测已经装好的扩展 | 要证明扩展里的行为和第一版一样 | 2–4 |
 | `Scripts/run-virtual-machine-checks.zsh`、`Scripts/check-installation.zsh` | 修改 | 新的包路径；装 app、升级、重启、卸载 | — | 1、4、9 |
@@ -366,7 +368,7 @@ public struct Pause: Sendable {
 
 核验在扩展里做：`AuthorizationCreateFromExternalForm`，先不带标志问一次，已经有权的一律拒绝（有办法做出不过期的凭据），再以 `[.extendRights, .destroyRights, .interactionAllowed]` 调 `AuthorizationCopyRights`，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程；已有一个密码框开着时，新的请求立刻被拒；发起请求的 app 断开后，它的密码框作废，输对了也不写。改设置的提示由扩展写明增减了什么；等密码期间设置被别处改过，就不写。
 
-签名由 `install.sh` 做，不交给 Xcode：没有团队时，Xcode 拒绝给带受限权限的 target 签名（推测，步骤 4 确认）。工程用 `CODE_SIGNING_ALLOWED=NO` 编译，再由内到外临时签名：`Contents/Frameworks/*` → 扩展（带 `endpoint-security.client`）→ app（带 `system-extension.install`）。版本号用编译时刻，形如 `2026.1224.2105`，app 与扩展相同。
+签名由 `install.sh` 做，不交给 Xcode：编译和安装常常不在同一台，签名放在安装时做，编出来的产物搬过去就能装。工程用 `CODE_SIGNING_ALLOWED=NO` 编译，再由内到外临时签名：`Contents/Frameworks/*` → 扩展（带 `endpoint-security.client`）→ app（带 `system-extension.install`）。版本号用编译时刻（UTC，换时区后也不会变小），形如 `2026.1224.1305`，app 与扩展相同。版本相同的两份系统不会替换，所以 `install.sh` 自己编译时会等到下一分钟，同一分钟的另一份产物则拒绝安装。
 
 ## 影响
 
@@ -481,3 +483,6 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-24 | 「不带凭据请求放行」的实测从步骤 3 挪到步骤 4 | 对外的服务要由系统注册，装成扩展之前没有人连得上 |
 | 2026-12-24 | 不防「假的 app 谎称已经通知」 | agent 与用户是同一个登录用户，分不出来；被压下的只是通知，拦截与日志不受影响 |
 | 2026-12-24 | 暂停与放行的文件记下开始时刻 | 只记结束的话，时钟往回拨会让过期的又生效、或拖得更长。拨回到起止之间时剩下的那段仍有效，最多到原定的结束，不再处理 |
+| 2026-12-24 | `daemon` 靠问扩展的 Mach 服务判断它在不在，否掉看进程名和状态文件 | 进程名谁都能取，状态文件会残留；服务在但 15 秒没答复也算在运行 |
+| 2026-12-24 | 签名仍由 `install.sh` 做 | 实测 Xcode 27.2 能给带受限权限的扩展做临时签名，原先的推测不成立；留在安装时做，是因为产物常要搬到另一台装 |
+| 2026-12-24 | 扩展装进虚拟机之后，检查改用 `--installed` | 扩展停用要在屏幕上输密码，留着时别的守卫启动不了；要拿「没有守卫」作对照的两项在这个模式下跳过 |
