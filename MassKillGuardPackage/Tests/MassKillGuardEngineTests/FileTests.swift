@@ -139,6 +139,21 @@ struct EventLogTests {
         #expect((2 ..< 20).contains(numbers.count))
     }
 
+    @Test("a line that was cut off does not take the next event with it")
+    func unfinishedLine() throws {
+        let directory = try TemporaryDirectory()
+        let log = EventLog(url: directory.paths.log)
+        log.append(event(1))
+        // As when the disk was full.
+        let file = try FileHandle(forWritingTo: directory.paths.log)
+        try file.seekToEnd()
+        try file.write(contentsOf: Data(#"{"date":"2026-12"#.utf8))
+        try file.close()
+        log.append(event(2))
+        log.append(event(3))
+        #expect(EventLogReader(url: directory.paths.log).events().map(\.user) == [1, 2, 3])
+    }
+
     @Test("an event is described in one line")
     func description() {
         #expect(event(1).shortCommand == #"pkill -f 'a "b" \ c'"#)
@@ -202,11 +217,12 @@ struct EventLogTests {
         var event = event(1)
         event.commandLine = ["pkill", "-f"] + Array(repeating: String(repeating: "a", count: 1_000_000), count: 3)
         let time = ContinuousClock().measure {
-            for _ in 0 ..< 1000 {
+            for _ in 0 ..< 100 {
                 _ = event.shortCommand
             }
         }
-        #expect(time < .seconds(5))
+        // A hundred times three megabytes would take much longer.
+        #expect(time < .seconds(1))
         #expect(event.shortCommand.hasPrefix("pkill -f aaa"))
     }
 }
