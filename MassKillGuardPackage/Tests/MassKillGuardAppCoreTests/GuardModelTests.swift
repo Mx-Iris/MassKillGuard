@@ -7,22 +7,39 @@ import TestingSupport
 /// The model with an extension, a log and a time of its own.
 @MainActor
 final class ModelFixture {
+    /// Outlives the fixture if it has to, so that nobody asks a fixture that is
+    /// gone.
+    private final class Opener {
+        var open: () -> NSXPCConnection
+
+        init(_ open: @escaping () -> NSXPCConnection) {
+            self.open = open
+        }
+    }
+
     let clock = ManualClock()
     /// The time on the wall when the clock begins.
     nonisolated static let start = Date(timeIntervalSince1970: 1_800_000_000)
-    /// Opens the next connection.
-    var open: () -> NSXPCConnection
     let log: URL
-    private(set) lazy var model = GuardModel(
-        connection: GuardConnection(clock: clock) { [unowned self] in open() },
-        reader: EventLogReader(url: log), clock: clock,
-        now: { [clock] in Self.start + clock.elapsedTime / .seconds(1) },
-        locale: Locale(identifier: "en_GB"), timeZone: .gmt
-    )
+    let model: GuardModel
+    private let opener: Opener
+
+    /// Opens the next connection.
+    var open: () -> NSXPCConnection {
+        get { opener.open }
+        set { opener.open = newValue }
+    }
 
     init(open: @escaping () -> NSXPCConnection = FakeExtension.missingConnection) throws {
-        self.open = open
+        let opener = Opener(open)
+        self.opener = opener
         log = FileManager.default.temporaryDirectory.appending(path: "GuardModelTests-\(UUID().uuidString)/events.jsonl")
+        model = GuardModel(
+            connection: GuardConnection(clock: clock) { opener.open() },
+            reader: EventLogReader(url: log), clock: clock,
+            now: { [clock] in Self.start + clock.elapsedTime / .seconds(1) },
+            locale: Locale(identifier: "en_GB"), timeZone: .gmt
+        )
         try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
     }
 

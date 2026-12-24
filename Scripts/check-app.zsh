@@ -113,7 +113,8 @@ crashShowsInTime() {
     local lines=(${(f)"$(appLines)"})
     lines=(${lines[first + 1,-1]})
     local absences=(${(M)lines:#* app: state=not-running *}) states=(${(M)lines:#* app: state=*})
-    away=${absences[1]%% *}
+    # Without a default there is an error when it never said so, because of `set -u`.
+    away=${${absences[1]:-}%% *}
     print "the extension was away for $((back - lost)) seconds" | tee absence
     if [[ -n $away ]]; then
         print "the app said so after $((away - lost)) seconds" | tee -a absence
