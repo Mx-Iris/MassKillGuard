@@ -56,7 +56,7 @@
 | 普通用户能不能挪走归 root 所有的 app | 不能 | `mv: … Permission denied` |
 | 临时签名的 app 能不能拿到通知权限 | 能 | `notifications granted: true` |
 
-**没有验证的**（推测可行，由对应步骤的验收确认）：扩展里做授权类（不只是通知类）的决定；扩展代 app 弹系统密码框；重装后通知权限还在不在；macOS 26 上能不能激活（用户的两台都是 27.2，只影响虚拟机里的危险检查）。
+**没有验证的**（推测可行，由对应步骤的验收确认）：扩展代 app 弹系统密码框；重装后通知权限还在不在。步骤 4 已确认：扩展能做授权类（不只是通知类）的决定，macOS 26.6.2 上也能激活。
 
 **通信用什么**：用户自己的 `swift-helper-service` 有现成的类型化请求，但它的处理函数拿不到连接、不能反向推送，还会带进一个谁都能往里登记的端点表。Foundation 的 `NSXPCConnection` 在小实验里已经跑通，两个方向都能发。
 
@@ -414,11 +414,11 @@ app 需要 `com.apple.developer.system-extension.install`，扩展需要 `com.ap
    - 行为：没有凭据、凭据是乱写的、取消密码框时放行都失败；写入时设置不合法就不写；没有 app 答复时 2 秒后改用 `osascript`；app 断开后不再等它；有人先放了宽松的同名权限项会被改回来
    - 验收：单元测试（匿名监听、替换掉密码核验）；真实检查以 root 直接调 `AuthorizationGate`：没有密码的凭据被拒，宽松的同名权限项被改回来 → 退出码 0
    - 证据：同一次运行里 4 项 `authorization:` 检查全过，包括 `without a password nobody gets through, not even root` 与 `a permissive right that somebody has put there is corrected`；`MassKillGuardEngineTests` 77 项全过
-4. **系统扩展与安装** —— `xcodeproj`、扩展、`ExtensionActivator`、`install.sh`、检查的 `--installed`
+4. **系统扩展与安装**（已验证） —— `xcodeproj`、扩展、`ExtensionActivator`、`install.sh`、检查的 `--installed`
    - 依赖：步骤 3
    - 行为：装好并允许后 `pkill` 被拦；再装一次直接替换、不用重新允许；`kill -KILL` 扩展后自己回来；重启后自己起来、设置还在；普通用户不带凭据请求放行会失败；扩展在运行时 `daemon` 拒绝启动；旧的后台服务被停掉并删除，设置与日志还在
    - 验收：`check-installation.zsh vm@… --restart` 在 26.6.2 上跑 → 退出码 0（第一次要你在虚拟机里点允许）
-   - 证据：
+   - 证据：`9d7f539` 上 `check-installation.zsh vm@… --restart` → 退出码 0，19 项 PASS，包括 `a newer version is installed without asking anybody`、`an extension that is killed comes back`、`the extension runs after a restart, with its settings`；用户在 26.6.2 里允许了一次
 
 C1. **检查点：扩展和第一版拦得一样** —— 依赖：步骤 4
    - 验收：26.6.2 上 `mass-kill-guard-checks --installed` 加危险检查 → 退出码 0，包括重演事故（本会结束 52 个进程，一个都不死）与恶意正则

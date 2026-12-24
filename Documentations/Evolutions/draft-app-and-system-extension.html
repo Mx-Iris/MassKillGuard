@@ -687,7 +687,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   </div>
   <div class="callout callout-warning">
     <p class="callout-title">没有验证的</p>
-    <p>推测可行，由对应步骤的验收确认：扩展里做授权类（不只是通知类）的决定；扩展代 app 弹系统密码框；重装后通知权限还在不在；macOS 26 上能不能激活（用户的两台都是 27.2，只影响虚拟机里的危险检查）。</p>
+    <p>推测可行，由对应步骤的验收确认：扩展代 app 弹系统密码框；重装后通知权限还在不在。步骤 4 已确认：扩展能做授权类（不只是通知类）的决定，macOS 26.6.2 上也能激活。</p>
   </div>
   <p><strong>通信用什么</strong>：用户自己的 <code>swift-helper-service</code> 有现成的类型化请求，但它的处理函数拿不到连接、不能反向推送，还会带进一个谁都能往里登记的端点表。Foundation 的 <code>NSXPCConnection</code> 在小实验里已经跑通，两个方向都能发。</p>
 </section>
