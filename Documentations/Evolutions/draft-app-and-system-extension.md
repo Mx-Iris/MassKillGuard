@@ -440,11 +440,12 @@ C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖�
    - 验收：`GuardModel`、`SetupModel` 的单元测试；四种状态的窗口与菜单截图；退出 app 后 `pkill` 仍被拦
    - 证据：`852e034` 上单元测试 39 + 54 + 80 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，13 项 PASS，包括 `it connects again after a crash of the extension, and says in time that it was away`、`without the app a mass kill is stopped all the same`
    - 截图：四种状态的窗口深浅各一份，文字没有截断，图标分得清；要你看：从菜单栏打开窗口是不是在最前面，「Open System Settings」是不是直接到对应的那一页
-6. **记录窗口** —— `EventListModel`、列表与详情
+6. **记录窗口**（已验证） —— `EventListModel`、列表与详情
    - 依赖：步骤 5
    - 行为：新事件不用刷新就出现在最上面；筛选只留选中的结果；详情列出每种程序几个；没有记录时显示空状态；日志有 10 MB 时窗口仍能打开
    - 验收：单元测试；用真实日志画出的截图；虚拟机里拦一次，窗口里出现它
-   - 证据：
+   - 证据：`9da9312` 上单元测试 65 + 54 + 83 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，15 项 PASS，包括 `the window shows it in the list without being told to`；20 MB 的日志窗口 104 毫秒打开
+   - 截图：真实日志画出的列表与详情，文字没有截断或错位；要你看：深色外观下工具栏的筛选控件（离屏图里是一片白），列表从工具栏下面滚过时有没有叠字，点菜单里的某一条会不会选中它
 7. **放行、暂停、设置** —— `AuthorizationRequester`、`SettingsModel`、设置窗口
    - 依赖：步骤 5
    - 行为：输对密码才放行；取消时什么都没变、也不报错；同一分钟里第二次仍要输；不合法的数字不能应用；写坏的配置文件显示原因，不会被覆盖
