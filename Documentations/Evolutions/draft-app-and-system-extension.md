@@ -456,16 +456,18 @@ C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖�
    - 验收：单元测试；设置窗口截图；要你看：输一次密码放行，再 `pkill -f dummy-`
    - 证据：`29cab86` 上单元测试 97 + 54 + 90 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，21 项 PASS，包括 `without the password nothing is allowed, and nobody waits any longer`、`the next mass kill goes ahead, and at once nothing is allowed any more`
    - 截图：设置窗口 7 种状态，文字没有截断；写坏的配置文件原先露出程序内部的报错，已改成说明哪里不对
-8. **通知**（待验证） —— `NotificationController`
+8. **通知**（自动检查已过，等用户允许通知） —— `NotificationController`
    - 依赖：步骤 6、7
    - 行为：拦下时由 app 发一条，`osascript` 不再发；app 没开时由 `osascript` 发；同一来源 10 秒内一条；「Show」打开那一次的详情；「Allow Next Time…」弹出密码框
    - 验收：系统日志里通知来自 `com.JH.MassKillGuard`，退出 app 再拦一次来自「脚本编辑器」；要你看：两个按钮
-   - 证据：
-9. **卸载与文档**（待验证） —— `install.sh --uninstall`、删 `local.mass-kill-guard.plist`、README、使用指南、实现说明
+   - 证据：`7f54d99` 上单元测试 136 + 54 + 95 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，26 项 PASS，包括 `"Show" in a notification starts the app and opens the window with that event`、`without the app a mass kill is stopped all the same`、`and then the extension notifies the user`
+   - 还没证明：由 app 自己发出的那条。要先有人在屏幕上允许通知，所以检查报 `SKIP  the app may not notify anybody (permission: undecided)`
+9. **卸载与文档**（安装部分已验证，等用户输密码卸载） —— `install.sh --uninstall`、删 `local.mass-kill-guard.plist`、README、使用指南、实现说明
    - 依赖：步骤 4、7
    - 行为：卸载先弹密码框，停用后什么都不留；取消密码框时什么都没删
    - 验收：26.6.2 上卸载 → `systemextensionsctl list` 没有启用中的扩展，`check-installation.zsh vm@… --uninstall` 退出码 0，包括 `no extension is active any more`、`nothing of it runs`、`no file is left`（要你输一次密码）
-   - 证据：
+   - 证据：`7f54d99` 上 `check-installation.zsh vm@… --restart` → 退出码 0，19 项 PASS、1 项 SKIP，安装、升级、拒绝降级、重启后仍在保护都正常；`run-virtual-machine-checks.zsh vm@… --installed --allow-dangerous` → `38 passed, 0 failed`
+   - 还没证明：卸载本身，macOS 要人在屏幕上输密码
 
 C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
    - 验收：要你看：在 27.2 虚拟机里从 `install.sh` 开始，照引导装好，拦一次、从通知放行一次、暂停再恢复、改一次设置
