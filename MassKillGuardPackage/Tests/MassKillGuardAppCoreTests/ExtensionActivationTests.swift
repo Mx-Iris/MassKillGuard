@@ -1,0 +1,157 @@
+import MassKillGuardAppCore
+import Testing
+
+private func version(_ text: String) throws -> ExtensionVersion {
+    try #require(ExtensionVersion(text))
+}
+
+@Suite("Versions of the extension")
+struct ExtensionVersionTests {
+    @Test("they are compared number by number", arguments: [
+        ("2026.1224.905", "2026.1224.2105"), ("2026.1224.2105", "2027.105.5"), ("2026.905.2359", "2026.1001.0"),
+        ("1", "2026.1224.2105"), ("1.0", "1.0.1"), ("9", "10"),
+    ])
+    func order(earlier: String, later: String) throws {
+        #expect(try version(earlier) < version(later))
+        #expect(try version(later) > version(earlier))
+        #expect(try version(earlier) != version(later))
+    }
+
+    @Test("zeros that change nothing do not make another version")
+    func zeros() throws {
+        #expect(try version("1") == version("1.0.0"))
+        #expect(try version("1").hashValue == version("1.0.0").hashValue)
+        #expect(try version("2026.0105.7") == version("2026.105.07"))
+        #expect(try version("2026.0105.7").description == "2026.0105.7")
+    }
+
+    @Test("anything but numbers is no version", arguments: ["", ".", "1.", ".1", "1..2", "1.x", "-1", "+1", " 1", "1.٢", "99999999999999999999"])
+    func nonsense(text: String) {
+        #expect(ExtensionVersion(text) == nil)
+    }
+}
+
+@Suite("Activating the extension")
+struct ExtensionActivationTests {
+    private typealias Copy = ExtensionActivation.InstalledCopy
+
+    private func activation() throws -> ExtensionActivation {
+        try ExtensionActivation(bundledVersion: version("2026.1224.2105"))
+    }
+
+    @Test("one that is missing, older, turned off or on its way out is activated")
+    func needed() throws {
+        let copies: [[Copy]] = try [
+            [],
+            [Copy(version: version("2026.1224.905"), isEnabled: true)],
+            [Copy(version: version("2026.1224.2105"), isEnabled: false)],
+            [Copy(version: version("2026.1224.2105"), isEnabled: true, isUninstalling: true)],
+            [Copy(version: nil, isEnabled: true)],
+        ]
+        for copies in copies {
+            var activation = try activation()
+            #expect(activation.state == .unknown)
+            let isNeeded = activation.needsActivation(given: copies)
+            #expect(isNeeded)
+            #expect(activation.state == .activating)
+        }
+    }
+
+    @Test("the same or a newer one stays", arguments: ["2026.1224.2105", "2026.1225.1"])
+    func notNeeded(installed: String) throws {
+        var activation = try activation()
+        let isNeeded = try activation.needsActivation(given: [
+            Copy(version: version("2026.1201.1"), isEnabled: true, isUninstalling: true),
+            Copy(version: version(installed), isEnabled: true),
+        ])
+        #expect(!isNeeded)
+        #expect(try activation.state == .active(version(installed)))
+    }
+
+    @Test("an app without an extension activates none")
+    func notIncluded() {
+        var activation = ExtensionActivation(bundledVersion: nil)
+        let isNeeded = activation.needsActivation(given: [])
+        #expect(!isNeeded)
+        activation.activatesWithoutKnowing()
+        #expect(activation.state == .notIncluded)
+        // It cannot tell that there is none.
+        let removal = activation.removalHasFailed(.notFound)
+        #expect(removal.exitStatus == 1)
+    }
+
+    @Test("it waits for the user and is active afterwards")
+    func approval() throws {
+        var activation = try activation()
+        _ = activation.needsActivation(given: [])
+        activation.needsApproval()
+        #expect(activation.state == .waitingForApproval)
+        activation.activationHasFinished(needsRestart: false)
+        #expect(try activation.state == .active(version("2026.1224.2105")))
+    }
+
+    @Test("a change that needs a restart is not active yet")
+    func restart() throws {
+        var activation = try activation()
+        activation.activationHasFinished(needsRestart: true)
+        #expect(activation.state == .needsRestart)
+    }
+
+    @Test("a newer extension replaces an older one, and an older one never a newer one")
+    func replacement() throws {
+        var activation = try activation()
+        // The system only asks about the same version in its developer mode.
+        for existing in [nil, "2026.1224.905", "2026.1224.2105"] {
+            let isReplaced = try activation.replaces(existing.map(version), with: version("2026.1224.2105"))
+            #expect(isReplaced, "\(existing ?? "something without a version")")
+        }
+        for new in [nil, "2026.1224.2105"] {
+            let isReplaced = try activation.replaces(version("2026.1225.1"), with: new.map(version))
+            #expect(!isReplaced, "\(new ?? "something without a version")")
+        }
+        activation.activationHasFailed(.cancelled)
+        #expect(try activation.state == .active(version("2026.1225.1")))
+    }
+
+    @Test("a failure says why")
+    func failure() throws {
+        var activation = try activation()
+        activation.activationHasFailed(.other(reason: "The signature is invalid."))
+        #expect(activation.state == .failed(reason: "The signature is invalid."))
+        for failure in [ExtensionActivation.Failure.cancelled, .notFound] {
+            activation.activationHasFailed(failure)
+            guard case .failed(let reason) = activation.state else {
+                Issue.record("\(failure) leads to \(activation.state)")
+                continue
+            }
+            #expect(!reason.isEmpty)
+        }
+    }
+
+    @Test("removing it tells how it went")
+    func removal() throws {
+        var activation = try activation()
+        var removal = activation.removalHasFinished(needsRestart: false)
+        #expect(removal == .done)
+        #expect(activation.state == .notInstalled)
+        removal = activation.removalHasFinished(needsRestart: true)
+        #expect(removal == .needsRestart)
+        #expect(activation.state == .needsRestart)
+        // There was nothing to remove.
+        removal = activation.removalHasFailed(.notFound)
+        #expect(removal == .done)
+        #expect(activation.state == .notInstalled)
+        let statuses = [ExtensionActivation.Removal.done, .needsRestart, .failed(reason: "")].map(\.exitStatus)
+        #expect(statuses[0] == 0)
+        #expect(Set(statuses).count == 3)
+    }
+
+    @Test("an extension that could not be removed is still active")
+    func failedRemoval() throws {
+        var activation = try activation()
+        _ = try activation.needsActivation(given: [Copy(version: version("2026.1224.2105"), isEnabled: true)])
+        let removal = activation.removalHasFailed(.other(reason: "No password."))
+        #expect(removal == .failed(reason: "No password."))
+        #expect(try activation.state == .active(version("2026.1224.2105")))
+    }
+}

@@ -6,9 +6,18 @@ private func outcomes(of guardian: Guard, atLeast count: Int) throws -> [String?
     try guardian.events(atLeast: count).map { $0["outcome"] as? String }
 }
 
+/// How many mass kills during a pause `status` counts. It looks at a whole week,
+/// not only at what this guard has done.
+private func pausedCount(in status: String) -> Int? {
+    status.firstMatch(of: /(\d+) during a pause/).flatMap { Int($0.1) }
+}
+
 let pauseChecks: [Check] = [
     Check(name: "during a pause a pkill goes ahead, is logged once, and uses up no permission") { program in
         let guardian = try Guard(program: program, enforcesSignals: true)
+        guard let earlierCount = try pausedCount(in: guardian.command("status").output) else {
+            throw CheckFailure("status does not count what happened during a pause")
+        }
         try expectEqual(guardian.command("allow").status, 0, "allow")
         try expectEqual(guardian.command("pause").status, 0, "pause")
         let first = try Targets(programCount: 6, count: 12)
@@ -18,7 +27,7 @@ let pauseChecks: [Check] = [
         sleep(2)
         try expectEqual(outcomes(of: guardian, atLeast: 1), ["paused"], "the log")
         let status = try guardian.command("status").output
-        try expect(status.contains("paused until") && status.contains("1 during a pause"), "status says \(status)")
+        try expect(status.contains("paused until") && pausedCount(in: status) == earlierCount + 1, "status says \(status)")
         try expect(guardian.command("log").output.contains("paused"), "the log does not show it")
 
         try expectEqual(guardian.command("resume").status, 0, "resume")

@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import MassKillGuardCore
+import MassKillGuardInterface
 import ProcessInformationCore
 import System
 
@@ -130,59 +131,100 @@ struct Targets {
     }
 }
 
-/// The guard under test, with files of its own.
+/// The guard under test: one with files of its own, or the extension that is
+/// installed.
+///
+/// A new one always begins with the same settings, nothing allowed, no pause and
+/// an empty log.
 final class Guard {
-    let root = workspace.appending(path: "root-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
-    private var process = Process()
+    /// The directory that stands for `/`.
+    let root: URL
     private let program: String
+    /// `nil` when the extension is the guard.
+    private var process: Process?
+    private var logStart = LogPosition()
 
-    init(program: String, enforcesSignals: Bool = false) throws {
+    /// What the log had before this guard.
+    private struct LogPosition {
+        var size = 0
+        /// Tells the file from the one that follows when it gets too long.
+        var fileNumber: UInt64?
+    }
+
+    /// - Parameters:
+    ///   - program: The command line.
+    ///   - knowsNoSources: Whether the first kill has to lead to a notification,
+    ///     whoever was mentioned before.
+    init(program: String, enforcesSignals: Bool = false, knowsNoSources: Bool = false) throws {
         self.program = program
+        if InstalledGuard.isTested {
+            root = URL(filePath: "/", directoryHint: .isDirectory)
+            // What was stopped a moment ago is still to be logged, and its source
+            // stays under suspicion until it has been quiet for a second. One that
+            // was mentioned is not mentioned again within ten seconds.
+            usleep(knowsNoSources ? 11_000_000 : 2_500_000)
+            try InstalledGuard.resetFiles()
+            try InstalledGuard.waitUntilAtWork()
+            logStart = currentLogPosition()
+        } else {
+            root = workspace.appending(path: "root-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        }
         if enforcesSignals {
             try expectEqual(command("enforce").status, 0, "enforce")
         }
-        try start()
+        if !InstalledGuard.isTested {
+            try start()
+        }
     }
 
     private func start() throws {
+        let process = Process()
         let output = Pipe()
         process.executableURL = URL(filePath: program)
         process.arguments = ["daemon", "--root", root.path]
         process.standardOutput = output
         process.standardError = FileHandle.standardError
         try process.run()
+        self.process = process
         var descriptor = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
-        let greeting = poll(&descriptor, 1, 10000) > 0
-            ? String(decoding: output.fileHandleForReading.availableData, as: UTF8.self) : "nothing within 10 seconds"
+        let greeting = poll(&descriptor, 1, 20000) > 0
+            ? String(decoding: output.fileHandleForReading.availableData, as: UTF8.self) : "nothing within 20 seconds"
         try expect(greeting.hasPrefix("ready"), "the guard did not start: \(greeting)")
     }
 
     deinit {
-        process.terminate()
-        process.waitUntilExit()
+        process?.terminate()
+        process?.waitUntilExit()
     }
 
-    /// The memory it uses, in bytes.
+    /// The most memory it has used so far, in bytes.
     func memory() throws -> UInt64 {
+        let identifier = try process?.processIdentifier ?? InstalledGuard.processIdentifier()
         var usage = rusage_info_v4()
         let result = withUnsafeMutablePointer(to: &usage) { pointer in
-            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(process.processIdentifier, RUSAGE_INFO_V4, $0) }
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(identifier, RUSAGE_INFO_V4, $0) }
         }
         try expectEqual(result, 0, "proc_pid_rusage")
         return usage.ri_lifetime_max_phys_footprint
     }
 
-    /// Ends it the hard way.
+    /// Ends it the hard way. Only for a guard that nobody starts again.
     func crash() {
+        guard let process else {
+            return
+        }
         kill(process.processIdentifier, SIGKILL)
         process.waitUntilExit()
     }
 
-    /// Starts it again after a crash, with the same files.
+    /// Ends it the hard way and has it start again, with the same files.
     func restart() throws {
-        crash()
-        process = Process()
-        try start()
+        if process == nil {
+            try InstalledGuard.crashAndWait()
+        } else {
+            crash()
+            try start()
+        }
     }
 
     func command(_ arguments: String..., user: String? = nil) throws -> CommandResult {
@@ -190,24 +232,73 @@ final class Guard {
         return try user.map { try run("/usr/bin/sudo", arguments: ["-n", "-u", $0] + own) } ?? run(own[0], arguments: Array(own.dropFirst()))
     }
 
+    // MARK: - The log
+
+    private var log: URL {
+        GuardPaths(root: root.path).log
+    }
+
+    /// A shell command that prints what this guard has logged.
+    var logCommand: String {
+        "tail -c +\(logStart.size + 1) '\(log.path)'"
+    }
+
     /// The log, once it has at least `count` lines.
     func events(atLeast count: Int = 0) throws -> [[String: Any]] {
-        let url = root.appending(path: "Library/Logs/MassKillGuard/events.jsonl")
         for _ in 0 ..< 40 {
-            let lines = ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n")
+            let lines = newLog().split(separator: UInt8(ascii: "\n"))
             if lines.count >= count {
-                return try lines.map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] ?? [:] }
+                return try lines.map { try JSONSerialization.jsonObject(with: Data($0)) as? [String: Any] ?? [:] }
             }
             usleep(100_000)
         }
         throw CheckFailure("the log has fewer than \(count) lines")
     }
+
+    private func newLog() -> Data {
+        let current = (try? Data(contentsOf: log)) ?? Data()
+        guard let fileNumber = logStart.fileNumber else {
+            return current
+        }
+        if fileNumber == currentLogPosition().fileNumber {
+            return Data(current.dropFirst(logStart.size))
+        }
+        // The file got too long meanwhile.
+        let earlier = (try? Data(contentsOf: EventLogReader(url: log).earlierURL)) ?? Data()
+        return Data(earlier.dropFirst(logStart.size)) + current
+    }
+
+    private func currentLogPosition() -> LogPosition {
+        var status = stat()
+        guard stat(log.path, &status) == 0 else {
+            return LogPosition()
+        }
+        return LogPosition(size: Int(status.st_size), fileNumber: status.st_ino)
+    }
 }
 
 /// One behavior, checked against real processes.
 struct Check: Sendable {
+    /// Which guard a check is for.
+    enum Subject: Sendable {
+        case anyGuard
+        /// Not for the extension, for the reason given.
+        case ownGuard(because: String)
+        case extensionOnly
+    }
+
     var name: String
+    var subject = Subject.anyGuard
     /// Whether everything on the machine would end if the guard failed.
     var isDangerous = false
     var body: @Sendable (_ program: String) throws -> Void
+
+    /// Why it cannot be done with the guard under test, if it cannot.
+    var obstacle: String? {
+        switch subject {
+        case .anyGuard: nil
+        case .ownGuard(let reason): InstalledGuard.isTested ? reason : nil
+        case .extensionOnly: InstalledGuard.isTested ? nil : "only the extension that is installed has this, see --installed"
+        }
+    }
 }

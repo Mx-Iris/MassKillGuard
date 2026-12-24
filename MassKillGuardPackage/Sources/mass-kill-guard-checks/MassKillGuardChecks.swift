@@ -1,12 +1,18 @@
 import Darwin
 import Foundation
 import MassKillGuardCore
+import MassKillGuardEngine
 import ProcessInformationCore
 import System
 
 /// Runs the checks and prints one line for each.
 ///
 ///     mass-kill-guard-checks <mass-kill-guard> [<part of a name>]
+///     mass-kill-guard-checks --installed [<part of a name>]
+///
+/// The first form starts guards of its own, with files of their own. The second
+/// one checks the system extension and the command line that are installed. It
+/// uses their settings and puts them back afterwards.
 ///
 /// They end processes for real, so this refuses to run outside a virtual
 /// machine. A check that would end everything if the guard failed only runs
@@ -25,14 +31,32 @@ struct MassKillGuardChecks {
         if arguments.count == 2, arguments[1] == "credential" {
             offerCredential()
         }
+        if arguments.count == 4, arguments[1] == ServiceRequest.argument {
+            ServiceRequest.send(arguments[2], authorization: arguments[3])
+        }
         guard arguments.count >= 2, geteuid() == 0, isInVirtualMachine else {
-            print("needs the path of mass-kill-guard, root, and a virtual machine")
+            print("needs the path of mass-kill-guard or --installed, root, and a virtual machine")
+            exit(2)
+        }
+        let program = InstalledGuard.isTested ? InstalledGuard.program : URL(filePath: arguments[1]).path
+        guard InstalledExtension.isAtWork() == InstalledGuard.isTested else {
+            print(InstalledGuard.isTested
+                ? "the system extension is not at work, so there is nothing to check"
+                : "the system extension is at work, so no other guard can start; check that one with --installed")
             exit(2)
         }
         endLeftovers()
+        if InstalledGuard.isTested {
+            do {
+                try InstalledGuard.saveFiles()
+            } catch {
+                print("cannot save the settings: \(error)")
+                exit(2)
+            }
+        }
         let filter = arguments.count > 2 ? arguments[2] : ""
         let allowsDanger = ProcessInfo.processInfo.environment["ALLOWS_DANGEROUS_CHECKS"] != nil
-        let checks = selectionChecks + launchChecks + signalChecks + pauseChecks + authorizationChecks
+        let checks = selectionChecks + launchChecks + signalChecks + pauseChecks + authorizationChecks + installedChecks
         let selected = checks.filter { filter.isEmpty || $0.name.contains(filter) }
         var passedCount = 0
         var failedCount = 0
@@ -41,9 +65,13 @@ struct MassKillGuardChecks {
                 print("SKIP  \(check.name)")
                 continue
             }
+            if let obstacle = check.obstacle {
+                print("SKIP  \(check.name): \(obstacle)")
+                continue
+            }
             let start = Date()
             do {
-                try check.body(URL(filePath: arguments[1]).path)
+                try check.body(program)
                 passedCount += 1
                 print("PASS  \(check.name) (\(Int(Date().timeIntervalSince(start) * 1000)) ms)")
             } catch {
@@ -52,6 +80,14 @@ struct MassKillGuardChecks {
             }
         }
         try? FileManager.default.removeItem(at: workspace)
+        if InstalledGuard.isTested {
+            do {
+                try InstalledGuard.restoreFiles()
+            } catch {
+                failedCount += 1
+                print("FAIL  the settings are not put back: \(error)")
+            }
+        }
         print("\(passedCount) passed, \(failedCount) failed")
         exit(failedCount == 0 && passedCount > 0 ? 0 : 1)
     }

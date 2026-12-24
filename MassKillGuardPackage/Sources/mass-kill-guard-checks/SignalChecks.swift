@@ -91,10 +91,9 @@ let signalChecks: [Check] = [
         defer { try? targets.end() }
         // The log is read while the loop goes on, by the shell that leads to it:
         // without that shell the signals would come from somebody else.
-        let log = guardian.root.appending(path: "Library/Logs/MassKillGuard/events.jsonl").path
         let output = try shell("""
             (for i in $(seq 1 30); do pgrep -f \(targets.pattern) | xargs kill; sleep 0.4; done) > /dev/null 2>&1 < /dev/null &
-            sleep 8; cat '\(log)'; kill -USR1 $!
+            sleep 8; \(guardian.logCommand); kill -USR1 $!
             """).output
         try expect(output.contains("\"outcome\":\"stopped\""), "nothing was logged while it went on: \(output.prefix(200))")
         try expect(output.contains("\"workingDirectory\""), "the log does not say where")

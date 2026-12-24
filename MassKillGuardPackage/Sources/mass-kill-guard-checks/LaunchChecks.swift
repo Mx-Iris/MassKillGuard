@@ -69,7 +69,10 @@ let launchChecks: [Check] = [
         try expectEqual(targets.survivors().count, 11, "survivors")
         withExtendedLifetime(guardian) {}
     },
-    Check(name: "without the guard everything goes ahead") { program in
+    Check(
+        name: "without the guard everything goes ahead",
+        subject: .ownGuard(because: "the system starts the extension again within seconds")
+    ) { program in
         let guardian = try Guard(program: program)
         guardian.crash()
         let targets = try Targets(programCount: 6, count: 12)
@@ -146,7 +149,7 @@ let launchChecks: [Check] = [
             // The notification of an earlier check may still be on its way.
             sleep(3)
             let start = try shell("date '+%Y-%m-%d %H:%M:%S'").output.trimmingCharacters(in: .newlines)
-            let guardian = try Guard(program: program)
+            let guardian = try Guard(program: program, knowsNoSources: true)
             for pattern in patterns {
                 try expect(run("/usr/bin/pkill", "-f", pattern).wasKilled, "pkill \(pattern) was not stopped")
             }
@@ -168,7 +171,10 @@ let launchChecks: [Check] = [
         try expectEqual(targets.alive().count, 12, "survivors")
         withExtendedLifetime(guardian) {}
     },
-    Check(name: "starting programs takes as long as before") { program in
+    Check(
+        name: "starting programs takes as long as before",
+        subject: .ownGuard(because: "this compares with a Mac without a guard")
+    ) { program in
         func launchTime() -> Double {
             // The fastest of several rounds is the least disturbed one.
             (0 ..< 6).map { _ in
