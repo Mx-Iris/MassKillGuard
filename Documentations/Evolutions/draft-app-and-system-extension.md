@@ -400,7 +400,7 @@ app 需要 `com.apple.developer.system-extension.install`，扩展需要 `com.ap
    - 依赖：无
    - 行为：`daemon` 照旧拦 `pkill`；子进程照旧比对正则；命令行输出一个字不变
    - 验收：`run-virtual-machine-checks.zsh` 在 26.6.2 上加 `--allow-dangerous` 跑 → 退出码 0，26 项真实检查与 66 项单元测试全过
-   - 证据：`b271e0d` 上 `run-virtual-machine-checks.zsh vm@… --allow-dangerous` → `37 passed, 0 failed`（原有 26 项全过），单元测试 54 + 77 项全过；`check-installation.zsh vm@… --restart` → 退出码 0，11 项 PASS
+   - 证据：`50b926e` 上 `run-virtual-machine-checks.zsh vm@… --allow-dangerous` → `37 passed, 0 failed`（原有 26 项全过）；`b271e0d`（只改了一条测试的期望值）上单元测试 54 + 77 项全过，`check-installation.zsh vm@… --restart` → 退出码 0，11 项 PASS
 2. **限时暂停**（已验证） —— `Pause`、两层的判断顺序、`pause` / `resume`
    - 依赖：步骤 1
    - 行为：暂停中的 `pkill` 会执行并记成 `paused`；到点后自动恢复拦截；超过 1 小时的参数被拒绝；暂停期间不消耗放行；重启守卫后暂停仍有效；不是 root 不能暂停
