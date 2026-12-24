@@ -39,12 +39,14 @@ struct ExtensionActivationTests {
         try ExtensionActivation(bundledVersion: version("2026.1224.2105"))
     }
 
-    @Test("one that is missing, older, turned off or on its way out is activated")
+    @Test("one that is missing, older, not allowed yet or on its way out is activated")
     func needed() throws {
         let copies: [[Copy]] = try [
             [],
             [Copy(version: version("2026.1224.905"), isEnabled: true)],
-            [Copy(version: version("2026.1224.2105"), isEnabled: false)],
+            [Copy(version: version("2026.1224.2105"), isEnabled: false, isAwaitingApproval: true)],
+            // Somebody has turned it off, and installed a newer one since then.
+            [Copy(version: version("2026.1224.905"), isEnabled: false)],
             [Copy(version: version("2026.1224.2105"), isEnabled: true, isUninstalling: true)],
             [Copy(version: nil, isEnabled: true)],
         ]
@@ -66,6 +68,15 @@ struct ExtensionActivationTests {
         ])
         #expect(!isNeeded)
         #expect(try activation.state == .active(version(installed)))
+    }
+
+    @Test("what the user has turned off in System Settings is not asked for again each time")
+    func turnedOff() throws {
+        var activation = try activation()
+        let isNeeded = try activation.needsActivation(given: [Copy(version: version("2026.1224.2105"), isEnabled: false)])
+        #expect(!isNeeded)
+        // This leads to the place where they can turn it on.
+        #expect(activation.state == .waitingForApproval)
     }
 
     @Test("an app without an extension activates none")
@@ -160,6 +171,8 @@ struct ExtensionActivationTests {
         var activation = try activation()
         activation.removalHasBegun()
         #expect(activation.isRemoving)
+        // Already now, because the app can end before the system has answered.
+        #expect(try activation.removedVersion == version("2026.1224.2105"))
         _ = activation.removalHasFinished(needsRestart: false)
         #expect(!activation.isRemoving)
 

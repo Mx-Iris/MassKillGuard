@@ -184,6 +184,31 @@ struct EventLogTests {
         #expect(event.shortCommand.count == 120)
         #expect(event.command.count == 506)
     }
+
+    @Test("the short command has the beginning of the long one, however it is made up", arguments: 100 ... 125)
+    func shortCommandLength(length: Int) {
+        for count in [1, 2, 7, 60, length] {
+            var event = event(1)
+            // Arguments of the same length, with a space between them, and the rest.
+            let argument = String(repeating: "a", count: max(length / count - 1, 1))
+            event.commandLine = Array(repeating: argument, count: count)
+            let whole = event.commandLine.joined(separator: " ")
+            #expect(event.shortCommand == (whole.count > 120 ? whole.prefix(119) + "…" : whole))
+        }
+    }
+
+    @Test("a command of a megabyte is not looked at as a whole for that")
+    func hugeCommand() {
+        var event = event(1)
+        event.commandLine = ["pkill", "-f"] + Array(repeating: String(repeating: "a", count: 1_000_000), count: 3)
+        let time = ContinuousClock().measure {
+            for _ in 0 ..< 1000 {
+                _ = event.shortCommand
+            }
+        }
+        #expect(time < .seconds(5))
+        #expect(event.shortCommand.hasPrefix("pkill -f aaa"))
+    }
 }
 
 @Suite("Permission")

@@ -61,7 +61,7 @@ struct GuardModelTests {
             "Paused until 12:30", []
         ),
         (.fixture(pausedUntil: ModelFixture.start - 1), .protecting, "Protecting this Mac", []),
-        (.fixture(problem: "It is no JSON."), .protecting, "Protecting this Mac", ["The standard settings apply: It is no JSON."]),
+        (.fixture(problem: "It is no JSON."), .protecting, "Protecting this Mac", ["The settings file is damaged, so the standard ones apply"]),
     ])
     func states(status: GuardStatus, state: GuardModel.State, summary: String, remarks: [String]) async throws {
         let fake = FakeExtension(status: status)
