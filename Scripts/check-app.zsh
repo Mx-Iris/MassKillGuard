@@ -1,6 +1,7 @@
 #!/bin/zsh -f
-# Checks the app in a macOS virtual machine: that it connects, that it shows what the guard does,
-# that it comes back after a crash of the extension, and that nothing depends on it.
+# Checks the app in a macOS virtual machine: that it connects, that it shows what the guard does and
+# has done, that it comes back after a crash of the extension, that a long log does not slow it down,
+# and that nothing depends on it.
 #
 #   check-app.zsh <user@host> [options]
 #
@@ -64,7 +65,7 @@ waitFor() { # <pattern> [<seconds>]
         lines=(${(f)"$(appLines)"})
         for ((index = seen + 1; index <= $#lines; index++)); do
             if [[ ${lines[index]#* } == ${~1} ]]; then
-                seen=$index matchTime=${lines[index]%% *}
+                seen=$index matchTime=${lines[index]%% *} matchText=${lines[index]#* }
                 return 0
             fi
         done
@@ -85,9 +86,10 @@ shows() { # <state> <argument of the command line> ...
 extensionProcess() { pgrep -f "^/Library/SystemExtensions/[^ ]*/$extension\$"; }
 appProcess() { pgrep -f "^$application/Contents/MacOS/MassKillGuard( |\$)"; }
 
-openApp() {
+# Opens the window when the app runs already.
+openApp() { # [<argument of the app> ...]
     # The app belongs to the user at the screen, not to this connection.
-    sudo launchctl asuser $(id -u) sudo -n -u $(whoami) /usr/bin/open $application
+    sudo launchctl asuser $(id -u) sudo -n -u $(whoami) /usr/bin/open $application ${1:+--args} "$@"
 }
 
 quitApp() {
@@ -142,8 +144,9 @@ targetCount() { pgrep -x 'target-[1-6]' | wc -l; }
 # One after the other with a signal that the guard does not care about.
 endTargets() { for process in $(pgrep -x 'target-[1-6]'); do kill -USR1 $process; done; }
 
-massKillIsStopped() {
-    pkill -x 'target-[1-6]'
+massKillIsStopped() { # [<argument of pkill> ...]
+    (( $# )) || set -- -x 'target-[1-6]'
+    pkill "$@"
     local exitStatus=$?
     sleep 0.3
     print "pkill ended with $exitStatus, and $(targetCount) of 6 programs are left"
@@ -154,15 +157,52 @@ eventReachesApp() {
     massKillIsStopped && waitFor 'app: event outcome=stopped command=*target-*'
 }
 
+windowShowsNewEvent() {
+    openApp && waitFor 'app: window=shown *' 20 || return 1
+    # Unlike any command before, so that no earlier event can pass for this one.
+    massKillIsStopped -f 'targets/(target|window)-[1-6]' \
+        && waitFor 'app: list events=* latest=stopped command=*window*'
+}
+
+# Two files that are as long as the guard lets them get.
+largeLogOpensInTime() {
+    local number=10500 first=$seen milliseconds file
+    mkdir large
+    for file in large/events.jsonl{.1,}; do
+        awk -v number=$number 'BEGIN {
+            for (program = 1; program <= 20; program++)
+                programs = programs (program > 1 ? "," : "") "\"/Applications/Application Number " program ".app\":" program
+            for (line = 1; line <= number; line++)
+                printf "{\"ancestors\":[\"/bin/zsh\",\"/sbin/launchd\"],\"commandLine\":[\"pkill\",\"-f\",\"large-%d\"]," \
+                    "\"date\":\"2026-12-01T%02d:%02d:%02dZ\",\"layer\":\"launch\",\"outcome\":\"%s\"," \
+                    "\"programs\":{%s},\"reason\":\"manyPrograms(20)\",\"user\":501}\n", \
+                    line, line / 3600, line / 60 % 60, line % 60, line % 2 ? "stopped" : "observed", programs
+        }' > $file
+        (( $(stat -f %z $file) > 10000000 )) || { print "$file is too short"; return 1; }
+    done
+    quitApp && openApp --show-log $PWD/large/events.jsonl || return 1
+    waitFor 'app: window=shown milliseconds=*' 20 || return 1
+    milliseconds=${matchText##*=}
+    print "the window was there after $milliseconds milliseconds" | tee opening
+    # Reading can be done before the window is there.
+    seen=$first
+    waitFor "app: list events=$((2 * number)) complete=true latest=observed command=pkill -f large-$number" 20 || return 1
+    (( milliseconds <= 1500 ))
+}
+
+draw() { # <argument of the app>
+    sudo launchctl asuser $(id -u) sudo -n -u $(whoami) $application/Contents/MacOS/MassKillGuard $1 $PWD/pictures
+}
+
 interfaceIsDrawn() {
     mkdir pictures
-    sudo launchctl asuser $(id -u) sudo -n -u $(whoami) \
-        $application/Contents/MacOS/MassKillGuard --render-interface $PWD/pictures || return 1
-    for state in protecting observing paused not-running; do
+    draw --render-interface && draw --render-log || return 1
+    for state in protecting observing paused not-running not-running-events launch-event signal-event long-command no-matches; do
         for needed in window-$state-{light,dark}.png menu-$state.txt; do
             [[ -s pictures/$needed ]] || { print "there is no $needed"; return 1; }
         done
     done
+    [[ -s pictures/log-light.png ]] || { print "there is no picture of the real log"; return 1; }
     # An item that can be chosen and does nothing.
     ! grep -F '(does nothing)' pictures/menu-*.txt
 }
@@ -213,6 +253,9 @@ if [[ ${1:-} == --inside ]]; then
     [[ -e absence ]] && sed 's/^/      /' absence
     expect 'six programs run' startTargets
     expect 'a mass kill is stopped, and the app hears of it' eventReachesApp
+    expect 'the window shows it in the list without being told to' windowShowsNewEvent
+    expect 'with twenty megabytes of events the window opens within a second or so' largeLogOpensInTime
+    [[ -e opening ]] && sed 's/^/      /' opening
     expect 'the app can be ended' quitApp
     expect 'without the app a mass kill is stopped all the same' massKillIsStopped
     if $takesPictures; then

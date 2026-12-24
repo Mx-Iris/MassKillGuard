@@ -1,8 +1,9 @@
 import AppKit
 import MassKillGuardApp
 
-/// Draws the interface into files, with made-up data and without opening
-/// anything. It neither talks to the extension nor asks the system for anything.
+/// Draws the interface into files without opening anything, with made-up data or
+/// with the events of a log. It neither talks to the extension nor asks the system
+/// for anything.
 ///
 /// The pictures show what is where. Glass, shadows and the like only exist on a
 /// real screen.
@@ -14,7 +15,39 @@ struct InterfaceRenderer {
         var bundledVersion: String? = "2026.1224.2105"
         var activate: (inout ExtensionActivation) -> Void = { _ in }
         var notificationPermission = NotificationPermission.undecided
-        var hasEvents = true
+        var events = InterfaceRenderer.events
+        /// The place of the selected event in the list.
+        var selection: Int?
+        var filter = EventListModel.Filter.all
+        /// Whether the user has asked for the events although the guard does not run.
+        var prefersEvents = false
+    }
+
+    /// Everything that a window needs.
+    private struct Models {
+        let store: EventStore
+        let guardModel: GuardModel
+        let eventListModel: EventListModel
+        let windowModel: MainWindowModel
+
+        /// - Parameter log: Is only read when somebody asks the store to.
+        init(log: URL = URL(filePath: "/dev/null")) {
+            store = EventStore(url: log)
+            guardModel = GuardModel(connection: GuardConnection(), eventStore: store, now: { InterfaceRenderer.now })
+            eventListModel = EventListModel(store: store)
+            windowModel = MainWindowModel(guardModel: guardModel)
+        }
+
+        init(for scene: Scene) {
+            self.init()
+            store.show(scene.events)
+            guardModel.show(scene.status)
+            eventListModel.filter = scene.filter
+            eventListModel.select(scene.selection.map { eventListModel.entries[$0] })
+            if scene.prefersEvents {
+                windowModel.showEvents()
+            }
+        }
     }
 
     private struct RenderingError: LocalizedError {
@@ -35,14 +68,34 @@ struct InterfaceRenderer {
     func render() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for scene in Self.scenes {
-            let guardModel = Self.makeGuardModel(for: scene)
-            try write(Data(Self.menuText(for: guardModel).utf8), to: "menu-\(scene.name).txt")
-            for (name, appearance) in Self.appearances {
-                try write(Self.windowPicture(of: scene, guardModel: guardModel, appearance: appearance), to: "window-\(scene.name)-\(name).png")
-            }
+            let models = Models(for: scene)
+            var activation = ExtensionActivation(bundledVersion: scene.bundledVersion.flatMap(ExtensionVersion.init))
+            scene.activate(&activation)
+            let setupModel = SetupModel(guardModel: models.guardModel) { activation }
+            setupModel.notificationPermission = scene.notificationPermission
+            try write(Data(Self.menuText(for: models.guardModel).utf8), to: "menu-\(scene.name).txt")
+            try writePictures(of: models, setupModel: setupModel, named: "window-\(scene.name)")
         }
         for (name, appearance) in Self.appearances {
             try write(Self.statusItemPicture(appearance: appearance), to: "status-item-\(name).png")
+        }
+        try checkScrolling()
+    }
+
+    /// Draws the events of a real log, with the latest one selected.
+    func render(_ reader: EventLogReader) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let models = Models()
+        models.store.show(reader.events().reversed())
+        models.eventListModel.select(models.eventListModel.entries.first)
+        let setupModel = SetupModel(guardModel: models.guardModel) { ExtensionActivation(bundledVersion: nil) }
+        try writePictures(of: models, setupModel: setupModel, named: "log")
+    }
+
+    private func writePictures(of models: Models, setupModel: SetupModel, named name: String) throws {
+        for (appearanceName, appearance) in Self.appearances {
+            let controller = Self.makeWindowController(models, setupModel: setupModel)
+            try write(Self.picture(of: controller, appearance: appearance), to: "\(name)-\(appearanceName).png")
         }
     }
 
@@ -55,7 +108,7 @@ struct InterfaceRenderer {
     private static var scenes: [Scene] {
         [
             Scene(name: "protecting", status: status(.enforce), notificationPermission: .allowed),
-            Scene(name: "protecting-without-events", status: status(.enforce), hasEvents: false),
+            Scene(name: "protecting-without-events", status: status(.enforce), events: []),
             Scene(name: "observing", status: status(.observe)),
             Scene(name: "paused", status: status(.enforce, pausedUntil: now + 900), notificationPermission: .allowed),
             Scene(
@@ -63,10 +116,18 @@ struct InterfaceRenderer {
                 notificationPermission: .allowed
             ),
             Scene(name: "not-running", activate: { $0.needsApproval() }),
-            Scene(name: "not-running-installing", activate: { _ = $0.needsActivation(given: []) }, hasEvents: false),
+            Scene(name: "not-running-installing", activate: { _ = $0.needsActivation(given: []) }, events: []),
             Scene(name: "not-running-turned-off", activate: { $0.activationHasFinished(needsRestart: false) }),
             Scene(name: "not-running-failed", activate: { $0.activationHasFailed(.other(reason: "The disk is full.")) }),
             Scene(name: "not-running-debug", bundledVersion: nil),
+            Scene(name: "not-running-events", activate: { $0.needsApproval() }, selection: 0, prefersEvents: true),
+            Scene(name: "launch-event", status: status(.enforce), notificationPermission: .allowed, selection: 0),
+            Scene(name: "signal-event", status: status(.observe), notificationPermission: .allowed, selection: 1),
+            Scene(name: "long-command", status: status(.enforce), notificationPermission: .allowed, selection: 5),
+            Scene(
+                name: "no-matches", status: status(.enforce), notificationPermission: .allowed, events: Array(events.prefix(1)),
+                filter: .letGo
+            ),
         ]
     }
 
@@ -83,39 +144,46 @@ struct InterfaceRenderer {
 
     private static var events: [LoggedEvent] {
         func event(
-            _ age: TimeInterval, _ outcome: LoggedEvent.Outcome, _ commandLine: [String], _ programs: [String: Int]
+            _ age: TimeInterval, _ outcome: LoggedEvent.Outcome, _ commandLine: [String], _ programs: [String: Int],
+            layer: LoggedEvent.Layer = .launch
         ) -> LoggedEvent {
             LoggedEvent(
-                date: now - age, layer: .launch, outcome: outcome, reason: "", commandLine: commandLine, user: 501,
-                workingDirectory: nil, herdrPane: nil, ancestors: [], programs: programs
+                date: now - age, layer: layer, outcome: outcome,
+                reason: "manyPrograms(\(layer == .launch ? programs.count : 5))", commandLine: commandLine, user: 501,
+                workingDirectory: "/Users/me/Project", herdrPane: "w2A:p1",
+                ancestors: [
+                    "/bin/zsh", "/Users/me/.local/share/claude/versions/2.1.14", "/bin/zsh", "/opt/homebrew/bin/herdr", "/sbin/launchd",
+                ],
+                programs: programs
             )
         }
-        let manyPrograms = Dictionary(uniqueKeysWithValues: (1 ... 41).map { ("/Applications/\($0).app", $0 == 1 ? 220 : 1) })
+        let apps = [
+            "/Applications/Xcode.app": 12, "/Users/me/.local/share/claude/versions/2.1.14": 9, "/Applications/Safari.app": 7,
+            "/usr/libexec/a-program-with-quite-a-long-name/that-is-somewhere/deep-inside-of-many-directories/helper": 2,
+        ]
+        let manyPrograms = apps.merging((1 ... 37).map { ("/usr/libexec/helper-\($0)", $0 == 1 ? 194 : 1) }, uniquingKeysWith: +)
+        let somePrograms = apps.merging((1 ... 2).map { ("/usr/bin/tool-\($0)", 1) }, uniquingKeysWith: +)
+        let loop = "for process in $(pgrep -f swift); do\n    kill -9 $process\ndone"
         return [
             event(20, .stopped, ["pkill", "-f", "cat", "-u", "me"], manyPrograms),
-            event(130, .observed, ["/bin/zsh", "-c", "for process in $(pgrep -f swift); do kill -9 $process; done"], ["a": 5, "b": 2]),
-            event(5000, .allowed, ["killall", "-9", "node"], ["a": 12]),
-            event(9000, .paused, ["pkill", "-f", "dummy-"], ["a": 3, "b": 3, "c": 1]),
-            event(200_000, .stopped, ["pkill", "-9", "-f", "python"], ["a": 30, "b": 3]),
+            event(130, .observed, ["/bin/zsh", "-c", loop], somePrograms, layer: .signal),
+            event(5000, .allowed, ["killall", "-9", "node"], somePrograms),
+            event(9000, .paused, ["pkill", "-f", "dummy-"], somePrograms),
+            event(200_000, .stopped, ["pkill", "-9", "-f", "python"], somePrograms, layer: .signal),
+            event(200_060, .stopped, ["/bin/zsh", "-c"] + [Array(repeating: loop, count: 12).joined(separator: "\n")], somePrograms),
         ]
-    }
-
-    private static func makeGuardModel(for scene: Scene) -> GuardModel {
-        let guardModel = GuardModel(connection: GuardConnection(), now: { now })
-        guardModel.show(scene.status, recentEvents: scene.hasEvents ? events : [])
-        return guardModel
     }
 
     // MARK: - Pictures
 
-    private static func windowPicture(
-        of scene: Scene, guardModel: GuardModel, appearance: NSAppearance.Name
-    ) throws -> Data {
-        var activation = ExtensionActivation(bundledVersion: scene.bundledVersion.flatMap(ExtensionVersion.init))
-        scene.activate(&activation)
-        let setupModel = SetupModel(guardModel: guardModel) { activation }
-        setupModel.notificationPermission = scene.notificationPermission
-        let controller = MainWindowController(guardModel: guardModel, setupModel: setupModel) { _ in }
+    private static func makeWindowController(_ models: Models, setupModel: SetupModel) -> MainWindowController {
+        MainWindowController(
+            guardModel: models.guardModel, setupModel: setupModel, eventListModel: models.eventListModel,
+            windowModel: models.windowModel
+        ) { _ in }
+    }
+
+    private static func picture(of controller: MainWindowController, appearance: NSAppearance.Name) throws -> Data {
         guard let window = controller.window, let frameView = window.contentView?.superview else {
             throw RenderingError(errorDescription: "There is no window.")
         }
@@ -124,12 +192,43 @@ struct InterfaceRenderer {
         guard let representation = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) else {
             throw RenderingError(errorDescription: "There is no picture of the window.")
         }
-        frameView.cacheDisplay(in: frameView.bounds, to: representation)
+        // A table can make its rows as late as when it is drawn, so only the second
+        // time is sure to have them.
+        for _ in 1 ... 2 {
+            frameView.cacheDisplay(in: frameView.bounds, to: representation)
+            window.layoutIfNeeded()
+        }
+        try checkRows(in: frameView)
         let image = NSImage(size: frameView.bounds.size)
         image.addRepresentation(representation)
         return picture(size: frameView.bounds.size, appearance: appearance, background: .windowBackgroundColor) {
             draw(image, in: frameView.bounds)
         }
+    }
+
+    /// Makes sure that every table has the rows that should be visible. A picture
+    /// does not say that some are missing.
+    private static func checkRows(in view: NSView) throws {
+        guard !view.isHiddenOrHasHiddenAncestor else {
+            return
+        }
+        if let tableView = view as? NSTableView, tableView.numberOfRows > 0, !tableView.visibleRect.isEmpty {
+            let rows = tableView.box.visibleRowIndexes
+            let missingRows = rows.filter { row in
+                guard tableView.rowView(atRow: row, makeIfNecessary: false)?.superview != nil,
+                      let cellView = tableView.view(atColumn: 0, row: row, makeIfNecessary: false) else {
+                    return true
+                }
+                // Its column may not have become as wide as the table.
+                return cellView.frame.isEmpty || cellView.frame.width < tableView.visibleRect.width / 2
+            }
+            guard !rows.isEmpty, missingRows.isEmpty else {
+                throw RenderingError(errorDescription: """
+                \(tableView.accessibilityLabel() ?? "A table") lacks \(missingRows.count) of \(rows.count) visible rows.
+                """)
+            }
+        }
+        try view.subviews.forEach(checkRows)
     }
 
     /// All states next to each other, as large as in a menu bar and once more
@@ -183,12 +282,76 @@ struct InterfaceRenderer {
         }
     }
 
+    // MARK: - Scrolling
+
+    /// Makes sure that nothing moves in the list when new events come, unless it is
+    /// at its top. No picture shows that, and nobody scrolls in a check.
+    private func checkScrolling() throws {
+        let log = directory.appending(path: "scrolling.jsonl")
+        defer { try? FileManager.default.removeItem(at: log) }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        func add(_ count: Int) throws {
+            let lines = try (0 ..< count).map { try encoder.encode(Self.events[$0 % Self.events.count]) + Data("\n".utf8) }
+            try (((try? Data(contentsOf: log)) ?? Data()) + Data(lines.joined())).write(to: log)
+        }
+
+        try add(200)
+        let models = Models(log: log)
+        let setupModel = SetupModel(guardModel: models.guardModel) { ExtensionActivation(bundledVersion: nil) }
+        let controller = Self.makeWindowController(models, setupModel: setupModel)
+        guard let window = controller.window, let splitViewController = controller.contentViewController as? MainSplitViewController,
+              let scrollView = splitViewController.eventListViewController.tableView.enclosingScrollView else {
+            throw RenderingError(errorDescription: "There is no list.")
+        }
+        let tableView = splitViewController.eventListViewController.tableView
+        /// Reads the log until the list has that many rows.
+        func waitForRows(_ count: Int) throws {
+            models.eventListModel.load()
+            let deadline = Date(timeIntervalSinceNow: 5)
+            while tableView.numberOfRows != count {
+                guard Date.now < deadline else {
+                    throw RenderingError(errorDescription: "The list has \(tableView.numberOfRows) rows and not \(count).")
+                }
+                RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+            }
+            window.layoutIfNeeded()
+        }
+        func position(ofRow row: Int) -> CGFloat {
+            tableView.convert(tableView.rect(ofRow: row), to: nil).minY
+        }
+
+        try waitForRows(200)
+        tableView.selectRowIndexes([32], byExtendingSelection: false)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: tableView.rect(ofRow: 30).minY + 7 - scrollView.contentInsets.top))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        window.layoutIfNeeded()
+        let positionBefore = position(ofRow: 32)
+        try add(3)
+        try waitForRows(203)
+        guard tableView.selectedRow == 35 else {
+            throw RenderingError(errorDescription: "Row \(tableView.selectedRow) is selected and not 35.")
+        }
+        guard abs(position(ofRow: 35) - positionBefore) < 1 else {
+            throw RenderingError(errorDescription: "The list has moved by \(position(ofRow: 35) - positionBefore) points.")
+        }
+
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: -scrollView.contentInsets.top))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        try add(1)
+        try waitForRows(204)
+        guard abs(scrollView.contentView.bounds.minY + scrollView.contentInsets.top) < 1 else {
+            throw RenderingError(errorDescription: "The list does not show the new event at its top.")
+        }
+    }
+
     // MARK: - The menu
 
     /// The menu as text, because only the system can draw one.
     private static func menuText(for guardModel: GuardModel) -> String {
         let menu = NSMenu()
-        StatusItemController(guardModel: guardModel, showWindow: {}).menuNeedsUpdate(menu)
+        let actions = StatusItemController.Actions(showEvents: {}, showEvent: { _ in }, showSetup: {})
+        StatusItemController(guardModel: guardModel, actions: actions).menuNeedsUpdate(menu)
         return text(of: menu, indentation: "")
     }
 

@@ -3,17 +3,26 @@ import MassKillGuardApp
 
 /// The icon in the menu bar and its menu.
 final class StatusItemController: NSObject, NSMenuDelegate {
+    /// What the menu can open in the window.
+    struct Actions {
+        /// Shows what the guard has done.
+        var showEvents: () -> Void
+        /// Shows everything about an event.
+        var showEvent: (LoggedEvent) -> Void
+        /// Shows how to set the guard up.
+        var showSetup: () -> Void
+    }
+
     /// Longer commands would make the menu very wide.
     private static let longestCommand = 44
 
     private let guardModel: GuardModel
-    private let showWindow: () -> Void
+    private let actions: Actions
     private var statusItem: NSStatusItem?
 
-    /// - Parameter showWindow: Opens the window with everything else.
-    init(guardModel: GuardModel, showWindow: @escaping () -> Void) {
+    init(guardModel: GuardModel, actions: Actions) {
         self.guardModel = guardModel
-        self.showWindow = showWindow
+        self.actions = actions
         super.init()
     }
 
@@ -56,16 +65,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             NSMenuItem.separator()
         }
         // "Allow Next Mass Kill…" and "Pause" belong here.
-        switch guardModel.state {
-        case .paused:
+        if case .paused = guardModel.state {
             NSMenuItem("Resume", action: #selector(resume)).target(self)
             NSMenuItem.separator()
-            NSMenuItem("Show Status", action: #selector(showStatus)).target(self)
-        case .notRunning:
-            NSMenuItem("Set Up…", action: #selector(showStatus)).target(self)
-        default:
-            NSMenuItem("Show Status", action: #selector(showStatus)).target(self)
+        } else if guardModel.state == .notRunning {
+            NSMenuItem("Set Up…", action: #selector(showSetup)).target(self)
+            NSMenuItem.separator()
         }
+        NSMenuItem("Show Events", action: #selector(showEvents)).target(self)
         // "Settings…" belongs here.
         NSMenuItem.separator()
         NSMenuItem("Quit MassKillGuard", action: #selector(NSApplication.terminate), keyEquivalent: "q")
@@ -73,17 +80,27 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             .toolTip(guardModel.status == nil ? nil : "The extension goes on protecting this Mac.")
     }
 
-    /// An event, which cannot be chosen as long as no window shows its details.
     private func makeItem(for event: LoggedEvent) -> NSMenuItem {
         let command = event.shortCommand
         let title = command.count > Self.longestCommand ? command.prefix(Self.longestCommand - 1) + "…" : command
-        let item = NSMenuItem(title, image: event.outcome.image).isEnabled(false).toolTip(event.explanation)
+        let item = NSMenuItem(title, image: event.outcome.image).representedObject(event).toolTip(event.explanation)
+            .target(self).action(#selector(showEvent(_:)))
         item.badge = NSMenuItemBadge(string: guardModel.age(of: event))
         return item
     }
 
-    @objc private func showStatus() {
-        showWindow()
+    @objc private func showEvents() {
+        actions.showEvents()
+    }
+
+    @objc private func showEvent(_ sender: NSMenuItem) {
+        if let event = sender.representedObject as? LoggedEvent {
+            actions.showEvent(event)
+        }
+    }
+
+    @objc private func showSetup() {
+        actions.showSetup()
     }
 
     @objc private func resume() {

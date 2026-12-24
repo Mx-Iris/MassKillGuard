@@ -108,10 +108,43 @@ struct EventLogTests {
         escaping.commandLine = ["pkill", "a\u{1B}[2Kb\n"]
         #expect(escaping.shortCommand == #"pkill a\u{1b}[2Kb\u{a}"#)
         #expect(event(1).summary == "3 processes of 2 programs")
-        #expect(event(1).explanation.hasSuffix("would have ended 3 processes of 2 programs"))
-        var signals = event(1)
-        signals.layer = .signal
-        #expect(signals.explanation.hasSuffix("was stopped while it tried to end 3 processes of 2 programs"))
+    }
+
+    @Test("what is said about an event fits how it ended", arguments: [
+        (LoggedEvent.Layer.launch, LoggedEvent.Outcome.stopped, "killall a would have ended 3 processes of 2 programs"),
+        (.signal, .stopped, "killall a was stopped while it tried to end 3 processes of 2 programs"),
+        (.launch, .allowed, "killall a aimed at 3 processes of 2 programs and went ahead because it was allowed"),
+        (.signal, .allowed, "killall a aimed at 3 processes of 2 programs and went ahead because it was allowed"),
+        (.launch, .paused, "killall a aimed at 3 processes of 2 programs and went ahead during a pause"),
+        (.signal, .paused, "killall a aimed at 3 processes of 2 programs and went ahead during a pause"),
+        (.launch, .observed, "killall a aimed at 3 processes of 2 programs and was only recorded"),
+        (.signal, .observed, "killall a aimed at 3 processes of 2 programs and was only recorded"),
+    ])
+    func explanation(layer: LoggedEvent.Layer, outcome: LoggedEvent.Outcome, expected: String) {
+        var event = event(1)
+        (event.layer, event.outcome, event.commandLine) = (layer, outcome, ["killall", "a"])
+        #expect(event.explanation == expected)
+    }
+
+    @Test("the whole command can go back into a shell", arguments: [
+        (["pkill", "-f", "cat", "-u", "me"], "pkill -f cat -u me"),
+        (["/bin/zsh", "-c", "kill $(pgrep a)"], "/bin/zsh -c 'kill $(pgrep a)'"),
+        (["pkill", "it's", ""], #"pkill 'it'\''s' ''"#),
+        (["zsh", "-c", "a\nb"], "zsh -c 'a\nb'"),
+        (["pkill", "a\u{1B}[2K"], #"pkill 'a\u{1b}[2K'"#),
+    ])
+    func command(commandLine: [String], expected: String) {
+        var event = event(1)
+        event.commandLine = commandLine
+        #expect(event.command == expected)
+    }
+
+    @Test("only the short command is cut off")
+    func longCommand() {
+        var event = event(1)
+        event.commandLine = ["pkill", String(repeating: "a", count: 500)]
+        #expect(event.shortCommand.count == 120)
+        #expect(event.command.count == 506)
     }
 }
 

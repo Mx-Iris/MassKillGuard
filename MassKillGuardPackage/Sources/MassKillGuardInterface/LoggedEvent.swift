@@ -53,22 +53,45 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
         programs.values.reduce(0, +)
     }
 
-    /// The command as one would type it, not longer than fits a notification.
+    /// The command about as one would type it, not longer than fits a notification.
     public var shortCommand: String {
-        // Control characters could change what a terminal shows.
-        let command = commandLine.map { $0.contains(" ") || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
-            .unicodeScalars.map { scalar in
-                scalar.properties.generalCategory == .control ? "\\u{\(String(scalar.value, radix: 16))}" : String(scalar)
-            }.joined()
+        let command = Self.showingControlCharacters(
+            in: commandLine.map { $0.contains(" ") || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
+        )
         return command.count > 120 ? command.prefix(119) + "…" : command
     }
 
-    /// What was stopped, in a sentence.
+    /// The whole command, quoted so that a shell takes it apart the same way. A
+    /// script in it keeps its lines, so this is not for a terminal.
+    public var command: String {
+        Self.showingControlCharacters(in: commandLine.map(Self.quoted).joined(separator: " "), except: ["\n", "\t"])
+    }
+
+    private static func quoted(_ argument: String) -> String {
+        let isPlain = argument.unicodeScalars.allSatisfy { scalar in
+            scalar.properties.isAlphabetic || scalar.properties.numericType != nil || "_-+=:,./@%".unicodeScalars.contains(scalar)
+        }
+        return isPlain && !argument.isEmpty ? argument : "'\(argument.replacing("'", with: #"'\''"#))'"
+    }
+
+    /// Control characters could change what a terminal shows.
+    private static func showingControlCharacters(in text: String, except harmless: Set<Unicode.Scalar> = []) -> String {
+        text.unicodeScalars.map { scalar in
+            scalar.properties.generalCategory == .control && !harmless.contains(scalar)
+                ? "\\u{\(String(scalar.value, radix: 16))}"
+                : String(scalar)
+        }.joined()
+    }
+
+    /// What happened, in a sentence without its period.
     public var explanation: String {
-        switch layer {
-        case .launch: "\(shortCommand) would have ended \(summary)"
+        switch (outcome, layer) {
+        case (.stopped, .launch): "\(shortCommand) would have ended \(summary)"
         // Some of them have ended before there were too many.
-        case .signal: "\(shortCommand) was stopped while it tried to end \(summary)"
+        case (.stopped, .signal): "\(shortCommand) was stopped while it tried to end \(summary)"
+        case (.observed, _): "\(shortCommand) aimed at \(summary) and was only recorded"
+        case (.allowed, _): "\(shortCommand) aimed at \(summary) and went ahead because it was allowed"
+        case (.paused, _): "\(shortCommand) aimed at \(summary) and went ahead during a pause"
         }
     }
 

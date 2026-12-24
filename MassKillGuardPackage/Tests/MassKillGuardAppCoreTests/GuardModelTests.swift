@@ -21,7 +21,7 @@ final class ModelFixture {
     /// The time on the wall when the clock begins: noon in Greenwich on 15 January
     /// 2027. Whether an hour before ten has a zero in front is up to the system.
     nonisolated static let start = Date(timeIntervalSince1970: 1_800_014_400)
-    let log: URL
+    let log: LogFixture
     let model: GuardModel
     private let opener: Opener
 
@@ -34,26 +34,17 @@ final class ModelFixture {
     init(open: @escaping () -> NSXPCConnection = FakeExtension.missingConnection) throws {
         let opener = Opener(open)
         self.opener = opener
-        log = FileManager.default.temporaryDirectory.appending(path: "GuardModelTests-\(UUID().uuidString)/events.jsonl")
+        log = try LogFixture()
         model = GuardModel(
             connection: GuardConnection(clock: clock) { opener.open() },
-            reader: EventLogReader(url: log), clock: clock,
+            eventStore: EventStore(url: log.url), clock: clock,
             now: { [clock] in Self.start + clock.elapsedTime / .seconds(1) },
             locale: Locale(identifier: "en_GB"), timeZone: .gmt
         )
-        try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
     }
 
     deinit {
         MainActor.assumeIsolated { model.stop() }
-        try? FileManager.default.removeItem(at: log.deletingLastPathComponent())
-    }
-
-    func write(_ events: [LoggedEvent], to url: URL? = nil) throws {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let lines = try events.map { try encoder.encode($0) + Data("\n".utf8) }
-        try Data(lines.joined()).write(to: url ?? log)
     }
 }
 
@@ -158,16 +149,16 @@ struct GuardModelTests {
     func events() async throws {
         let fake = FakeExtension()
         let fixture = try ModelFixture(open: fake.connection)
-        try fixture.write((1 ... 7).map { .fixture($0) })
+        try fixture.log.append((1 ... 7).map { .fixture($0) })
         fixture.model.start()
         #expect(await eventually { fixture.model.recentEvents == [7, 6, 5, 4, 3].map { .fixture($0) } })
         #expect(await eventually { fixture.model.state == .protecting })
 
-        try fixture.write((1 ... 8).map { .fixture($0) })
+        try fixture.log.append([.fixture(8)])
         try fake.push(LoggedEvent.fixture(8))
         #expect(await eventually { fixture.model.recentEvents.first == .fixture(8) })
         // One that was missed comes with the next status, even if that is the same.
-        try fixture.write((1 ... 9).map { .fixture($0) })
+        try fixture.log.append([.fixture(9)])
         try fake.push(.fixture())
         #expect(await eventually { fixture.model.recentEvents.first == .fixture(9) })
     }
@@ -192,25 +183,5 @@ struct GuardModelTests {
         #expect(fixture.model.time(of: event) == "11:00")
         event.date = ModelFixture.start - 86400
         #expect(fixture.model.time(of: event).contains("14 Jan 2027"))
-    }
-}
-
-@Suite("Reading the end of the log")
-@MainActor
-struct LatestEventsTests {
-    @Test("the newest come first, also from the earlier file, and broken lines do not count")
-    func latest() throws {
-        let fixture = try ModelFixture()
-        let reader = EventLogReader(url: fixture.log)
-        #expect(reader.latestEvents(5) == [])
-        try fixture.write([1, 2, 3].map { .fixture($0) }, to: reader.earlierURL)
-        #expect(reader.latestEvents(5) == [3, 2, 1].map { .fixture($0) })
-        try fixture.write([4, 5].map { .fixture($0) })
-        #expect(reader.latestEvents(4) == [5, 4, 3, 2].map { .fixture($0) })
-        #expect(reader.latestEvents(1) == [.fixture(5)])
-        #expect(reader.latestEvents(0) == [])
-        // The guard is in the middle of a line.
-        try (Data(contentsOf: fixture.log) + Data("\n\n{\"date\":".utf8)).write(to: fixture.log)
-        #expect(reader.latestEvents(3) == [5, 4, 3].map { .fixture($0) })
     }
 }

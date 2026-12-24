@@ -13,16 +13,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Draws the interface into the directory that follows, and ends. Nobody can
     /// take a picture of the screen through ssh.
     private static let renderingArgument = "--render-interface"
+    /// Draws the real events into the directory that follows, and ends.
+    private static let logRenderingArgument = "--render-log"
+    /// Shows the events of the log that follows instead of those of this Mac, and
+    /// opens the window at once. For checks.
+    private static let logArgument = "--show-log"
 
     private let extensionActivator = ExtensionActivator()
-    private let guardModel = GuardModel(connection: GuardConnection())
+    private let eventStore = EventStore(url: AppDelegate.logURL)
+    private lazy var guardModel = GuardModel(connection: GuardConnection(), eventStore: eventStore)
+    private lazy var eventListModel = EventListModel(store: eventStore)
+    private lazy var windowModel = MainWindowModel(guardModel: guardModel)
     private lazy var setupModel = SetupModel(guardModel: guardModel) { [extensionActivator] in extensionActivator.activation }
     private lazy var notificationPermissionController = NotificationPermissionController(setupModel: setupModel)
     /// `nil` unless the app was started to be used.
     private var statusItemController: StatusItemController?
-    private lazy var mainWindowController = MainWindowController(guardModel: guardModel, setupModel: setupModel) { [unowned self] in
-        perform($0)
-    }
+    private lazy var mainWindowController = MainWindowController(
+        guardModel: guardModel, setupModel: setupModel, eventListModel: eventListModel, windowModel: windowModel
+    ) { [unowned self] in perform($0) }
 
     static func main() {
         let delegate = AppDelegate()
@@ -35,8 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #log(.default, "the app was started with \(arguments, privacy: .public)")
         if arguments.contains(Self.removalArgument) {
             Task { await removeExtensionAndExit() }
-        } else if let position = arguments.firstIndex(of: Self.renderingArgument) {
-            renderInterfaceAndExit(to: arguments.dropFirst(position + 1).first)
+        } else if arguments.contains(Self.renderingArgument) {
+            renderAndExit(to: Self.value(of: Self.renderingArgument)) { try $0.render() }
+        } else if arguments.contains(Self.logRenderingArgument) {
+            renderAndExit(to: Self.value(of: Self.logRenderingArgument)) { try $0.render(EventLogReader(url: Self.logURL)) }
         } else {
             startInterface(isLaunchedAtLogin: Self.isLaunchedAtLogin)
         }
@@ -75,7 +85,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             MainMenu.window()
         }
-        let statusItemController = StatusItemController(guardModel: guardModel) { [unowned self] in showMainWindow() }
+        let statusItemController = StatusItemController(guardModel: guardModel, actions: StatusItemController.Actions(
+            showEvents: { [unowned self] in showEvents() },
+            showEvent: { [unowned self] in showEvent($0) },
+            showSetup: { [unowned self] in showSetup() }
+        ))
         statusItemController.install()
         self.statusItemController = statusItemController
 
@@ -89,7 +103,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guardModel.lookForExtension()
             }
         }
-        if !isLaunchedAtLogin {
+        if Self.value(of: Self.logArgument) != nil {
+            showEvents()
+        } else if !isLaunchedAtLogin {
             showSetupIfNeeded()
         }
     }
@@ -107,6 +123,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 showMainWindow()
             }
         }
+    }
+
+    /// Opens the window with everything that the guard has done.
+    private func showEvents() {
+        windowModel.showEvents()
+        showMainWindow()
+    }
+
+    /// Opens the window with the details of an event, whatever the list shows.
+    ///
+    /// - Parameter event: As the log has it, or as the extension has sent it.
+    private func showEvent(_ event: LoggedEvent) {
+        eventListModel.show(event)
+        showEvents()
+    }
+
+    private func showSetup() {
+        windowModel.showSetup()
+        showMainWindow()
     }
 
     private func showMainWindow() {
@@ -140,6 +175,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
+    // MARK: - Arguments
+
+    private static var logURL: URL {
+        value(of: logArgument).map { URL(filePath: $0) } ?? GuardPaths().log
+    }
+
+    /// - Returns: What follows an argument, or `nil` when it is not there or the
+    ///   last one.
+    private static func value(of argument: String) -> String? {
+        CommandLine.arguments.firstIndex(of: argument).flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
+    }
+
     // MARK: - For scripts
 
     private func removeExtensionAndExit() async {
@@ -153,13 +200,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         exit(removal.exitStatus)
     }
 
-    private func renderInterfaceAndExit(to path: String?) {
+    private func renderAndExit(to path: String?, _ render: (InterfaceRenderer) throws -> Void) {
         guard let path else {
-            Self.tell("\(Self.renderingArgument) needs a directory")
+            Self.tell("Say in which directory to put the pictures.")
             exit(64)
         }
         do {
-            try InterfaceRenderer(directory: URL(filePath: path, directoryHint: .isDirectory)).render()
+            try render(InterfaceRenderer(directory: URL(filePath: path, directoryHint: .isDirectory)))
             exit(0)
         } catch {
             Self.tell("The interface could not be drawn: \(error.localizedDescription)")

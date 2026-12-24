@@ -23,6 +23,8 @@ final class SetupStepView: NSView {
         self.perform = perform
         super.init(frame: .zero)
         titleLabel.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         explanationLabel.textColor = .secondaryLabelColor
         explanationLabel.isSelectable = false
         explanationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

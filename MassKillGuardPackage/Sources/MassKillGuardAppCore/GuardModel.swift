@@ -30,18 +30,14 @@ public final class GuardModel {
     /// How long the app says that at least, so that it does not only flash up when
     /// the extension comes back right after.
     static let shortestAbsence = Duration.seconds(3)
-    /// How many events the menu has room for.
-    public nonisolated static let recentEventCount = 5
 
     /// `nil` until the extension has answered or was found missing.
     public private(set) var state: State?
     /// The last thing the extension has said, or `nil` when it does not run.
     public private(set) var status: GuardStatus?
-    /// The latest events, the newest first.
-    public private(set) var recentEvents: [LoggedEvent] = []
 
     @ObservationIgnored private let connection: GuardConnection
-    @ObservationIgnored private let reader: EventLogReader
+    @ObservationIgnored private let eventStore: EventStore
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let locale: Locale
@@ -52,20 +48,19 @@ public final class GuardModel {
     /// Runs while the app has to go on saying that the extension is away.
     @ObservationIgnored private var shortestAbsenceTimer: Task<Void, Never>?
     @ObservationIgnored private var pauseTimer: Task<Void, Never>?
-    @ObservationIgnored private var isReadingLog = false
-    @ObservationIgnored private var hasLogChanged = false
 
     /// - Parameters:
     ///   - connection: Nobody else may use its `onChange`.
+    ///   - eventStore: Is told when the log has changed.
     ///   - clock: Goes on while the Mac sleeps by default, as a pause does.
     ///   - now: Returns the time on the wall, which pauses go by.
     public init(
-        connection: GuardConnection, reader: EventLogReader = EventLogReader(url: GuardPaths().log),
+        connection: GuardConnection, eventStore: EventStore,
         clock: any Clock<Duration> = ContinuousClock(), now: @escaping () -> Date = Date.init,
         locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent
     ) {
         self.connection = connection
-        self.reader = reader
+        self.eventStore = eventStore
         self.clock = clock
         self.now = now
         self.locale = locale
@@ -76,7 +71,7 @@ public final class GuardModel {
         connection.onChange = { [weak self] change in self?.take(in: change) }
         waitForExtension()
         connection.start()
-        readLog()
+        eventStore.refresh()
     }
 
     /// Says goodbye to the extension, which goes on without the app.
@@ -101,10 +96,14 @@ public final class GuardModel {
     /// Shows a status without any extension, for pictures of the interface.
     ///
     /// - Parameter status: `nil` when the extension does not run.
-    public func show(_ status: GuardStatus?, recentEvents: [LoggedEvent]) {
+    public func show(_ status: GuardStatus?) {
         self.status = status
-        self.recentEvents = recentEvents
         state = status.map { Self.state(of: $0, at: now()) } ?? .notRunning
+    }
+
+    /// As many of the latest events as the menu has room for, the newest first.
+    public var recentEvents: [LoggedEvent] {
+        eventStore.entries.prefix(EventStore.shortestCount).map(\.event)
     }
 
     // MARK: - Texts
@@ -177,7 +176,7 @@ public final class GuardModel {
             self.status = status
             updateState()
         case .logHasChanged:
-            readLog()
+            eventStore.refresh()
         case .missing where state == nil:
             // There is nothing yet that could flicker.
             extensionIsAway()
@@ -241,33 +240,6 @@ public final class GuardModel {
                 action()
             }
         }
-    }
-
-    // MARK: - The log
-
-    /// Reads the log again. When it changes meanwhile, it is read once more.
-    private func readLog() {
-        hasLogChanged = true
-        guard !isReadingLog else {
-            return
-        }
-        isReadingLog = true
-        Task {
-            while hasLogChanged {
-                hasLogChanged = false
-                let events = await Self.latestEvents(in: reader)
-                if events != recentEvents {
-                    recentEvents = events
-                }
-            }
-            isReadingLog = false
-        }
-    }
-
-    /// The log can have many megabytes, so this is not done on the main thread.
-    @concurrent
-    private nonisolated static func latestEvents(in reader: EventLogReader) async -> [LoggedEvent] {
-        reader.latestEvents(recentEventCount)
     }
 }
 

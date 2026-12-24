@@ -14,8 +14,8 @@ struct SetupModelTests {
     ) throws -> SetupModel {
         var activation = ExtensionActivation(bundledVersion: bundledVersion.flatMap(ExtensionVersion.init))
         change(&activation)
-        let guardModel = GuardModel(connection: GuardConnection())
-        guardModel.show(isRunning ? .fixture() : nil, recentEvents: [])
+        let guardModel = GuardModel(connection: GuardConnection(), eventStore: EventStore(url: URL(filePath: "/nowhere")))
+        guardModel.show(isRunning ? .fixture() : nil)
         return SetupModel(guardModel: guardModel) { [activation] in activation }
     }
 

@@ -23,27 +23,8 @@ public struct EventLogReader: Sendable {
         }
     }
 
-    /// The latest events, the newest first. Only looks at the end of the log.
-    ///
-    /// - Parameter count: How many to return at most.
-    public func latestEvents(_ count: Int) -> [LoggedEvent] {
-        let decoder = Self.decoder
-        var events: [LoggedEvent] = []
-        for url in [url, earlierURL] where events.count < count {
-            var rest = (try? Data(contentsOf: url)) ?? Data()
-            while events.count < count, !rest.isEmpty {
-                let start = rest.lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? rest.startIndex
-                let line = rest[start...]
-                rest = rest[..<start].dropLast()
-                if let event = try? decoder.decode(LoggedEvent.self, from: line) {
-                    events.append(event)
-                }
-            }
-        }
-        return events
-    }
-
-    private static var decoder: JSONDecoder {
+    /// Reads single lines of the log.
+    public static var decoder: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder
