@@ -16,13 +16,18 @@ final class MainWindowController: XiblessWindowController<NSWindow> {
     @UIBindable private var eventListModel: EventListModel
     private let setupViewController: SetupViewController
     private let splitViewController: MainSplitViewController
-    private lazy var toolbar = NSToolbar("Main", allowsUserCustomization: false) {
-        NSToolbar.box.flexibleSpace
-        NSToolbar.SegmentedControl(NSToolbarItem.Identifier("Filter"), segmentedControl: NSSegmentedControl(
-            selection: $eventListModel.filter, options: EventListModel.Filter.allCases, title: { $0.title }
-        ))
-        .label("Filter").toolTip("Choose which events the list shows")
-    }
+    private lazy var toolbar = {
+        let toolbar = NSToolbar("Main", allowsUserCustomization: false) {
+            NSToolbar.box.flexibleSpace
+            NSToolbar.SegmentedControl(NSToolbarItem.Identifier("Filter"), segmentedControl: NSSegmentedControl(
+                selection: $eventListModel.filter, options: EventListModel.Filter.allCases, title: { $0.title }
+            ))
+            .label("Filter").toolTip("Choose which events the list shows")
+        }
+        // The segments say themselves what they do.
+        toolbar.displayMode = .iconOnly
+        return toolbar
+    }()
 
     /// - Parameter perform: Does what the button of a step says.
     init(
@@ -50,6 +55,7 @@ final class MainWindowController: XiblessWindowController<NSWindow> {
     override func windowDidLoad() {
         super.windowDidLoad()
         contentWindow.title = "MassKillGuard"
+        contentWindow.toolbarStyle = .unified
         contentWindow.contentMinSize = Self.smallestContentSize
         // Closing it only puts it away.
         contentWindow.isReleasedWhenClosed = false

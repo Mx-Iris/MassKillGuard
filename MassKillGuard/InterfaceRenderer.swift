@@ -30,10 +30,12 @@ struct InterfaceRenderer {
         let eventListModel: EventListModel
         let windowModel: MainWindowModel
 
-        /// - Parameter log: Is only read when somebody asks the store to.
-        init(log: URL = URL(filePath: "/dev/null")) {
+        /// - Parameters:
+        ///   - log: Is only read when somebody asks the store to.
+        ///   - now: The time that the pictures show.
+        init(log: URL = URL(filePath: "/dev/null"), now: Date = InterfaceRenderer.now) {
             store = EventStore(url: log)
-            guardModel = GuardModel(connection: GuardConnection(), eventStore: store, now: { InterfaceRenderer.now })
+            guardModel = GuardModel(connection: GuardConnection(), eventStore: store, now: { now })
             eventListModel = EventListModel(store: store)
             windowModel = MainWindowModel(guardModel: guardModel)
         }
@@ -85,7 +87,7 @@ struct InterfaceRenderer {
     /// Draws the events of a real log, with the latest one selected.
     func render(_ reader: EventLogReader) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let models = Models()
+        let models = Models(now: Date())
         models.store.show(reader.events().reversed())
         models.eventListModel.select(models.eventListModel.entries.first)
         let setupModel = SetupModel(guardModel: models.guardModel) { ExtensionActivation(bundledVersion: nil) }

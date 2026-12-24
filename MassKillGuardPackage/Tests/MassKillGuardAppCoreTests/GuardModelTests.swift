@@ -175,13 +175,17 @@ struct GuardModelTests {
         #expect(fixture.model.age(of: event).hasPrefix(beginning))
     }
 
-    @Test("the time of an event only has the day when that is not today")
+    @Test("the time of an event only has the day when that is not today, and the year when that is another one")
     func times() throws {
         let fixture = try ModelFixture()
         var event = LoggedEvent.fixture()
         event.date = ModelFixture.start - 3600
         #expect(fixture.model.time(of: event) == "11:00")
         event.date = ModelFixture.start - 86400
-        #expect(fixture.model.time(of: event).contains("14 Jan 2027"))
+        #expect(fixture.model.time(of: event).contains("14 Jan"))
+        #expect(fixture.model.time(of: event).contains("12:00"))
+        #expect(!fixture.model.time(of: event).contains("2027"))
+        event.date = ModelFixture.start - 30 * 86400
+        #expect(fixture.model.time(of: event).contains("16 Dec 2026"))
     }
 }

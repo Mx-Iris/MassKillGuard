@@ -146,11 +146,16 @@ public final class GuardModel {
         return style.format(event.date.addingTimeInterval(Date.now.timeIntervalSince(date)))
     }
 
-    /// When an event was, without the day if that was today.
+    /// When an event was, without the day if that was today, and without the year if
+    /// that is the same. There is not much room in the list.
     public func time(of event: LoggedEvent) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        return event.date.formatted(calendar.isDate(event.date, inSameDayAs: now()) ? timeStyle : dateStyle)
+        if calendar.isDate(event.date, inSameDayAs: now()) {
+            return event.date.formatted(timeStyle)
+        }
+        let isThisYear = calendar.isDate(event.date, equalTo: now(), toGranularity: .year)
+        return event.date.formatted(isThisYear ? timeStyle.day().month(.abbreviated) : dateStyle)
     }
 
     /// Which extension runs, and since when.

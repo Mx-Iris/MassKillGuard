@@ -125,8 +125,8 @@ final class EventDetailViewController: NSScrollViewController<NSView> {
     }
 
     private func show(_ facts: [EventDetails.Fact]) {
-        let gridView = NSGridView(views: facts.map { fact in
-            let factLabel = NSTextField(labelWithString: fact.title)
+        let factLabels = facts.map { NSTextField(labelWithString: $0.title) }
+        let gridView = NSGridView(views: zip(factLabels, facts).map { factLabel, fact in
             factLabel.textColor = .secondaryLabelColor
             let valueLabel = NSTextField(wrappingLabelWithString: fact.value)
             valueLabel.toolTip = fact.explanation
@@ -137,6 +137,9 @@ final class EventDetailViewController: NSScrollViewController<NSView> {
         gridView.columnSpacing = 12
         gridView.rowAlignment = .firstBaseline
         gridView.column(at: 0).xPlacement = .trailing
+        // The values have no width of their own, so the grid would give half of its
+        // width to the short titles.
+        gridView.column(at: 0).width = factLabels.map(\.fittingSize.width).max() ?? 0
         gridView.column(at: 1).xPlacement = .fill
         sourceView.subviews.forEach { $0.removeFromSuperview() }
         sourceView.addSubview(gridView)
