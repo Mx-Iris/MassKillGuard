@@ -451,7 +451,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   </ul>
   <p><strong>放行一次</strong>与命令行的含义相同：60 秒内的下一次大批量杀进程。<strong>限时暂停</strong>是一段时间内超标的也不拦、只记录，最长 1 小时，到点自动恢复；没有「永久关闭」，要长期停用就去系统设置关扩展。暂停期间不消耗「放行一次」。放行生效的那 60 秒，图标、菜单和窗口都看得出来，用掉就马上消失。</p>
   <p><strong>密码</strong>由扩展来核验，不相信 app 说「已经验证过」：app 把一份授权凭据交给扩展，扩展请系统弹出管理员密码框，通过了才写文件。每次都要重新输，不沿用刚才输过的。看状态、看记录、提前结束暂停不要密码。扩展不靠签名认对方，因为临时签名没有稳定的身份，每次编译都变。</p>
-  <p><strong>通知不能丢</strong>：扩展先把事件交给连着的 app，2 秒内没有 app 答「已经通知」，就照第一版的办法用 <code>osascript</code> 发。</p>
+  <p><strong>通知不能丢</strong>：扩展先把事件交给连着的 app，2 秒内没有 app 答「已经通知」，就照第一版的办法用 <code>osascript</code> 发。app 要等系统真的收下通知才答；1.2 秒内没收下就答「没有」，并撤回自己那条。</p>
   <p><strong>命令行</strong>保留全部子命令，再加 <code>pause</code> 与 <code>resume</code>，仍装在只有 root 能写的目录，不放进 app 包（<code>/Applications</code> 对管理员组可写，用 <code>sudo</code> 运行那里的程序等于把 root 交出去）。它照旧直接读写文件，和 app 看到的是同一份事实。隐藏的 <code>daemon</code> 子命令留给虚拟机检查用，检测到扩展在运行就拒绝启动：两边同时拦，一次放行会不够用。</p>
   <p><strong>安装</strong>：<code>install.sh</code> 编译、临时签名、装到 <code>/Applications</code>（归 root 所有）、停掉并删除第一版的后台服务、打开 app。app 发现包里的扩展比正在运行的新，就请系统替换。版本号取编译时刻（UTC），保证每次都更大。<strong>卸载</strong>：<code>install.sh --uninstall</code> 先让 app 弹密码框停用扩展，确认停掉了再删文件；停不掉就什么都不删。</p>
   <p><strong>以后换正式签名</strong>：bundle identifier 现在就用正式的。拿到 Apple 的权限后，只换证书、描述文件，再给扩展加一条「对方必须是同一 Team ID」的检查。</p>
@@ -520,6 +520,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td><code>Sources/MassKillGuardAppCore/</code> · <code>EventLogFollower</code>、<code>EventStore</code>、<code>EventDetails</code>、<code>MainWindowModel</code></td><td><span class="tag tag-added">新增</span></td><td>一块块读日志、只读新增的；详情的文字；窗口显示引导还是记录</td><td>日志可能有 20 MB，菜单和窗口共用一份</td><td class="numeric">6</td></tr>
         <tr><td><code>Sources/MassKillGuardAppCore/GuardRequest.swift</code> · <code>GuardRequest</code>、<code>RequestAuthorization</code>、<code>RequestFailure</code></td><td><span class="tag tag-added">新增</span></td><td>要密码的三种请求；失败时怎么说</td><td>菜单、窗口、通知都要用</td><td class="numeric">7</td></tr>
         <tr><td><code>Sources/MassKillGuardInterface/CommandText.swift</code> · <code>CommandText</code></td><td><span class="tag tag-added">新增</span></td><td>命令和名字怎么写成一行、怎么读回来</td><td>设置窗口与密码框里的写法要一致</td><td class="numeric">7</td></tr>
+        <tr><td><code>Sources/MassKillGuardAppCore/</code> · <code>EventNotification</code>、<code>EventNotifier</code>、<code>EventReference</code>、<code>NotificationResponder</code></td><td><span class="tag tag-added">新增</span></td><td>通知的文字；发送并按时答复；认出是哪条事件；点了之后做什么</td><td>不依赖系统的通知中心，可单独测</td><td class="numeric">8</td></tr>
         <tr><td><code>Sources/MassKillGuardUI/</code>、<code>Sources/MassKillGuardApp/</code></td><td><span class="tag tag-added">新增</span></td><td>只做再导出</td><td>壳只 <code>import MassKillGuardApp</code></td><td class="numeric">5</td></tr>
         <tr><td><code>Tests/MassKillGuardEngineTests/</code>、<code>Tests/MassKillGuardAppCoreTests/</code></td><td><span class="tag tag-added">新增</span></td><td>现有 <code>MassKillGuardTests</code> 并入前者</td><td>跟着模块走</td><td class="numeric">1–8</td></tr>
         <tr><td><code>MassKillGuard.xcodeproj</code></td><td><span class="tag tag-added">新增</span></td><td>两个 target：<code>MassKillGuard</code>（app）、<code>MassKillGuardExtension</code>（系统扩展）</td><td>包做不出这两种产物</td><td class="numeric">4、5</td></tr>
@@ -738,7 +739,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>28 条，最近一条：密码框开着时退出 app 先问一句</summary>
+    <summary>31 条，最近一条：通知里只存时间和内容的摘要</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -772,6 +773,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-25</td><td>设置窗口只记改过的项，没改的跟着新值走</td><td>命令行也能改设置；整份提交会悄悄盖掉别处刚改的</td></tr>
         <tr><td class="numeric">2026-12-25</td><td>移除扩展后，同一版本不再自动装回</td><td>app 每次启动都会检查扩展，不记下来就等于移除不掉；重新跑 <code>install.sh</code> 装的新版本照常激活</td></tr>
         <tr><td class="numeric">2026-12-25</td><td>密码框开着时退出 app 先问一句</td><td>密码框关不掉，留在屏幕上，输对了也没有用；注销和关机时不问</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>系统迟迟不收通知时，app 答「没有」并撤回自己那条</td><td>最坏是用户短暂看到两条；反过来先答「已经通知」，就可能两边都没发</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>只关了横幅仍算已通知，横幅与通知中心都关了按没权限处理</td><td>前者事后还找得到，是用户自己的选择；后者一点痕迹都没有</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>通知里只存时间和内容的摘要</td><td>整份程序清单可能超出系统限制；旧通知点开时靠摘要在日志里认出那一条，认不出就说「已不在日志里」</td></tr>
       </tbody>
     </table>
     </div>

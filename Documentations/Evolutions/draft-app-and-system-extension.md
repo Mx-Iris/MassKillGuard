@@ -76,7 +76,7 @@
 
 **密码**由扩展来核验，不相信 app 说「已经验证过」：app 把一份授权凭据交给扩展，扩展请系统弹出管理员密码框，通过了才写文件。每次都要重新输，不沿用刚才输过的。看状态、看记录、提前结束暂停不要密码。扩展不靠签名认对方，因为临时签名没有稳定的身份，每次编译都变。
 
-**通知不能丢**：扩展先把事件交给连着的 app，2 秒内没有 app 答「已经通知」，就照第一版的办法用 `osascript` 发。
+**通知不能丢**：扩展先把事件交给连着的 app，2 秒内没有 app 答「已经通知」，就照第一版的办法用 `osascript` 发。app 要等系统真的收下通知才答；1.2 秒内没收下就答「没有」，并撤回自己那条。
 
 **命令行**保留全部子命令，再加 `pause` 与 `resume`，仍装在只有 root 能写的目录，不放进 app 包（`/Applications` 对管理员组可写，用 `sudo` 运行那里的程序等于把 root 交出去）。它照旧直接读写文件，和 app 看到的是同一份事实。隐藏的 `daemon` 子命令留给虚拟机检查用，检测到扩展在运行就拒绝启动：两边同时拦，一次放行会不够用。
 
@@ -120,6 +120,7 @@
 | `Sources/MassKillGuardAppCore/` · `EventLogFollower`、`EventStore`、`EventDetails`、`MainWindowModel` | 新增 | 一块块读日志、只读新增的；详情的文字；窗口显示引导还是记录 | 日志可能有 20 MB，菜单和窗口共用一份 | 6 |
 | `Sources/MassKillGuardAppCore/GuardRequest.swift` · `GuardRequest`、`RequestAuthorization`、`RequestFailure` | 新增 | 要密码的三种请求；失败时怎么说 | 菜单、窗口、通知都要用 | 7 |
 | `Sources/MassKillGuardInterface/CommandText.swift` · `CommandText` | 新增 | 命令和名字怎么写成一行、怎么读回来 | 设置窗口与密码框里的写法要一致 | 7 |
+| `Sources/MassKillGuardAppCore/` · `EventNotification`、`EventNotifier`、`EventReference`、`NotificationResponder` | 新增 | 通知的文字；发送并按时答复；认出是哪条事件；点了之后做什么 | 不依赖系统的通知中心，可单独测 | 8 |
 | `Sources/MassKillGuardUI/`、`Sources/MassKillGuardApp/` | 新增 | 只做再导出 | 壳只 `import MassKillGuardApp` | 5 |
 | `Tests/MassKillGuardEngineTests/`、`Tests/MassKillGuardAppCoreTests/` | 新增 | 现有 `MassKillGuardTests` 并入前者 | 跟着模块走 | 1–8 |
 | `MassKillGuard.xcodeproj` | 新增 | 两个 target：`MassKillGuard`（app）、`MassKillGuardExtension`（系统扩展） | 包做不出这两种产物 | 4、5 |
@@ -455,7 +456,7 @@ C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖�
    - 验收：单元测试；设置窗口截图；要你看：输一次密码放行，再 `pkill -f dummy-`
    - 证据：`29cab86` 上单元测试 97 + 54 + 90 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，21 项 PASS，包括 `without the password nothing is allowed, and nobody waits any longer`、`the next mass kill goes ahead, and at once nothing is allowed any more`
    - 截图：设置窗口 7 种状态，文字没有截断；写坏的配置文件原先露出程序内部的报错，已改成说明哪里不对
-8. **通知** —— `NotificationController`
+8. **通知**（待验证） —— `NotificationController`
    - 依赖：步骤 6、7
    - 行为：拦下时由 app 发一条，`osascript` 不再发；app 没开时由 `osascript` 发；同一来源 10 秒内一条；「Show」打开那一次的详情；「Allow Next Time…」弹出密码框
    - 验收：系统日志里通知来自 `com.JH.MassKillGuard`，退出 app 再拦一次来自「脚本编辑器」；要你看：两个按钮
@@ -511,3 +512,6 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-25 | 设置窗口只记改过的项，没改的跟着新值走 | 命令行也能改设置；整份提交会悄悄盖掉别处刚改的 |
 | 2026-12-25 | 移除扩展后，同一版本不再自动装回 | app 每次启动都会检查扩展，不记下来就等于移除不掉；重新跑 `install.sh` 装的新版本照常激活 |
 | 2026-12-25 | 密码框开着时退出 app 先问一句 | 密码框关不掉，留在屏幕上，输对了也没有用；注销和关机时不问 |
+| 2026-12-25 | 系统迟迟不收通知时，app 答「没有」并撤回自己那条 | 最坏是用户短暂看到两条；反过来先答「已经通知」，就可能两边都没发 |
+| 2026-12-25 | 只关了横幅仍算已通知，横幅与通知中心都关了按没权限处理 | 前者事后还找得到，是用户自己的选择；后者一点痕迹都没有 |
+| 2026-12-25 | 通知里只存时间和内容的摘要 | 整份程序清单可能超出系统限制；旧通知点开时靠摘要在日志里认出那一条，认不出就说「已不在日志里」 |
