@@ -73,18 +73,24 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
+extension NotificationSettings {
+    /// Reads what matters here of what the system says.
+    nonisolated init(_ settings: UNNotificationSettings) {
+        self.init(
+            isAllowed: ![.denied, .notDetermined].contains(settings.authorizationStatus),
+            showsBanners: settings.alertSetting == .enabled && settings.alertStyle != .none,
+            isListed: settings.notificationCenterSetting == .enabled
+        )
+    }
+}
+
 /// Hands notifications to the system.
 nonisolated struct SystemNotificationDelivery: NotificationDelivery {
     /// Brings the buttons.
     static let categoryIdentifier = "mass-kill"
 
     func settings() async -> NotificationSettings {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        return NotificationSettings(
-            isAllowed: ![.denied, .notDetermined].contains(settings.authorizationStatus),
-            showsBanners: settings.alertSetting == .enabled && settings.alertStyle != .none,
-            isListed: settings.notificationCenterSetting == .enabled
-        )
+        NotificationSettings(await UNUserNotificationCenter.current().notificationSettings())
     }
 
     func deliver(_ notification: EventNotification) async throws {

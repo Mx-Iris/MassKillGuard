@@ -6,11 +6,13 @@ import MassKillGuardInterface
 /// Keeps a source that goes on and on from causing one notification after the
 /// other.
 final class NotificationLimit: Sendable {
-    private let interval: TimeInterval
-    private let lastTimes = OSAllocatedUnfairLock(initialState: [String: Date]())
+    private let interval: Duration
+    /// Not the time on the wall: when that is set back, a source would not be
+    /// mentioned for just as long.
+    private let lastTimes = OSAllocatedUnfairLock(initialState: [String: ContinuousClock.Instant]())
 
-    /// - Parameter interval: Seconds in which one source is only mentioned once.
-    init(interval: TimeInterval = 10) {
+    /// - Parameter interval: The time in which one source is only mentioned once.
+    init(interval: Duration = .seconds(10)) {
         self.interval = interval
     }
 
@@ -18,8 +20,8 @@ final class NotificationLimit: Sendable {
     ///   mentioned from now on.
     func allows(_ source: String) -> Bool {
         lastTimes.withLock { [interval] times in
-            let now = Date()
-            times = times.filter { now.timeIntervalSince($0.value) < interval }
+            let now = ContinuousClock.now
+            times = times.filter { $0.value.duration(to: now) < interval }
             defer { times[source] = times[source] ?? now }
             return times[source] == nil
         }

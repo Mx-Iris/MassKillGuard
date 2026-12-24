@@ -48,6 +48,8 @@ public struct ExtensionActivation: Equatable, Sendable {
         case notFound
         /// The app itself did not want to go on.
         case cancelled
+        /// Another request has taken the place of this one.
+        case superseded
         case other(reason: String)
     }
 
@@ -77,15 +79,26 @@ public struct ExtensionActivation: Equatable, Sendable {
     /// The app only installs that version again when the user says so. A newer copy
     /// of the app is a new decision, because somebody has installed it since then.
     public private(set) var removedVersion: ExtensionVersion?
+    /// The version that was active when the app last knew, or `nil` when there was
+    /// none.
+    ///
+    /// When the system does not have it any more, the user has deleted it in System
+    /// Settings, which does not tell the app.
+    public private(set) var installedVersion: ExtensionVersion?
     /// Whether the system was asked to remove the extension and has not answered.
     public private(set) var isRemoving = false
     /// The one that is newer than the bundled one and therefore stays.
     private var keptVersion: ExtensionVersion?
 
-    /// - Parameter removedVersion: What `removedVersion` was the last time.
-    public init(bundledVersion: ExtensionVersion?, removedVersion: ExtensionVersion? = nil) {
+    /// - Parameters:
+    ///   - removedVersion: What `removedVersion` was the last time.
+    ///   - installedVersion: What `installedVersion` was the last time.
+    public init(
+        bundledVersion: ExtensionVersion?, removedVersion: ExtensionVersion? = nil, installedVersion: ExtensionVersion? = nil
+    ) {
         self.bundledVersion = bundledVersion
         self.removedVersion = removedVersion
+        self.installedVersion = installedVersion
         state = bundledVersion == nil ? .notIncluded : .unknown
     }
 
@@ -99,6 +112,7 @@ public struct ExtensionActivation: Equatable, Sendable {
     /// Call this when the user wants the extension back.
     public mutating func forgetRemoval() {
         removedVersion = nil
+        installedVersion = nil
     }
 
     /// Takes in what is remembered about a removal. Another process of the app can
@@ -130,24 +144,39 @@ public struct ExtensionActivation: Equatable, Sendable {
                 state = .waitingForApproval
                 return false
             }
+            let isAwaitingApproval = copies.contains { $0.isAwaitingApproval && !$0.isUninstalling }
+            if activeVersion == nil, !isAwaitingApproval, installedVersion == bundledVersion {
+                removedVersion = bundledVersion
+                state = .notInstalled
+                return false
+            }
             state = .activating
             return true
         }
         state = .active(activeVersion)
+        installedVersion = activeVersion
         return false
     }
 
-    /// Call this when nobody can tell what the system has. Asking it to activate
-    /// the extension does no harm when that is active already.
+    /// Call this when nobody can tell what the system has. Asking it to activate the
+    /// extension does no harm when that is active already, but it would bother a user
+    /// who has turned it off. So this only asks for a version that was never active.
     ///
     /// - Returns: Whether to ask it.
     @discardableResult
     public mutating func activatesWithoutKnowing() -> Bool {
-        guard bundledVersion != nil else {
+        guard let bundledVersion else {
             return false
         }
-        state = staysRemoved ? .notInstalled : .activating
-        return !staysRemoved
+        if staysRemoved {
+            state = .notInstalled
+        } else if installedVersion == bundledVersion {
+            // The guard itself tells whether it works.
+            state = .active(bundledVersion)
+        } else {
+            state = .activating
+        }
+        return state == .activating
     }
 
     /// Decides whether a new extension takes the place of the one there is. An
@@ -172,6 +201,7 @@ public struct ExtensionActivation: Equatable, Sendable {
             state = .needsRestart
         } else if let bundledVersion {
             state = .active(bundledVersion)
+            installedVersion = bundledVersion
         }
     }
 
@@ -181,6 +211,9 @@ public struct ExtensionActivation: Equatable, Sendable {
             state = keptVersion.map(State.active) ?? .failed(reason: "The request was cancelled.")
         case .notFound:
             state = .failed(reason: "The system does not find the extension in the app.")
+        case .superseded:
+            // How far it is, is up to the request that goes on.
+            break
         case .other(let reason):
             state = .failed(reason: reason)
         }
@@ -214,7 +247,7 @@ public struct ExtensionActivation: Equatable, Sendable {
             return .done
         case .notFound:
             return .failed(reason: "This copy of the app has no extension.")
-        case .cancelled:
+        case .cancelled, .superseded:
             removedVersion = nil
             return .failed(reason: "The request was cancelled.")
         case .other(let reason):

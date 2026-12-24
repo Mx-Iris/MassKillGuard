@@ -29,11 +29,8 @@ final class NotificationPermissionController {
     }
 
     private func update() async {
-        let permission: NotificationPermission = switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
-        case .notDetermined: .undecided
-        case .denied: .denied
-        default: .allowed
-        }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        let permission = NotificationPermission(NotificationSettings(settings), isDecided: settings.authorizationStatus != .notDetermined)
         if permission != setupModel.notificationPermission {
             setupModel.notificationPermission = permission
             // Scripts/check-app.zsh reads this.

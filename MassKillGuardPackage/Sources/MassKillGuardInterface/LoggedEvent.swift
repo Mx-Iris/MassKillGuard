@@ -65,7 +65,7 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
                 break
             }
             let beginning = argument.prefix(limit + 1)
-            parts.append(argument.isEmpty || argument.utf8.contains(UInt8(ascii: " ")) ? "'\(beginning)'" : String(beginning))
+            parts.append(argument.isEmpty || beginning.contains(" ") ? "'\(beginning)'" : String(beginning))
             length += beginning.count + 1
         }
         let command = Self.showingControlCharacters(in: parts.joined(separator: " "))

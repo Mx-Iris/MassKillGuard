@@ -190,6 +190,7 @@ final class SettingsViewController: XiblessViewController<NSView> {
             gridView.row(at: gridView.numberOfRows - 1).bottomPadding = 8
         }
 
+        signalModePopUp.setAccessibilityLabel("Other signals")
         _ = addRow(titles[0], signalModePopUp, placement: .leading)
         _ = addText("pkill and killall are always stopped when they would end too many programs.", color: .secondaryLabelColor)
         endGroup()

@@ -355,6 +355,8 @@ interfaceIsDrawn() {
 }
 
 restore() {
+    # Nothing may keep this from being done, not even that nobody reads any more.
+    trap '' PIPE
     endTargets
     quitApp
     closePasswordDialog
@@ -386,7 +388,9 @@ if [[ ${1:-} == --inside ]]; then
     startTime=$(date '+%Y-%m-%d %H:%M:%S')
     for file in $settings $pause; do [[ -e $file ]] && sudo cp -p $file saved-${file:t}; done
     trap restore EXIT
-    trap 'exit 1' INT TERM HUP
+    # Without a terminal, all that this notices of a connection that ends is that nobody reads what
+    # it prints.
+    trap 'exit 1' INT TERM HUP PIPE
 
     print "checking version $version"
     quitApp

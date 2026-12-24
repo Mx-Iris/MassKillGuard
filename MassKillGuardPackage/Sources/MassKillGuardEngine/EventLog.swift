@@ -22,17 +22,26 @@ final class EventLog: Sendable {
                 let encoder = JSONEncoder()
                 encoder.dateEncodingStrategy = .iso8601
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-                let line = try encoder.encode(event) + Data("\n".utf8)
+                let newline = Data("\n".utf8)
+                let line = try encoder.encode(event) + newline
                 if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int, size > sizeLimit {
                     _ = rename(url.path, EventLogReader(url: url).earlierURL.path)
                 }
                 if !FileManager.default.fileExists(atPath: url.path) {
                     try url.write(Data())
                 }
-                let file = try FileHandle(forWritingTo: url)
+                let file = try FileHandle(forUpdating: url)
                 defer { try? file.close() }
-                try file.seekToEnd()
-                try file.write(contentsOf: line)
+                let end = try file.seekToEnd()
+                var isLineOpen = false
+                if end > 0 {
+                    try file.seek(toOffset: end - 1)
+                    // This also moves on to the end again.
+                    isLineOpen = try file.read(upToCount: 1) != newline
+                }
+                // When the disk was full, the last event can have been cut off. Together
+                // with it, this one could not be read either.
+                try file.write(contentsOf: isLineOpen ? newline + line : line)
             } catch {
                 #log(.error, "cannot write \(self.url.path, privacy: .public): \(error, privacy: .public)")
             }

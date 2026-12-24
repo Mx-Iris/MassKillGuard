@@ -18,8 +18,11 @@ final class ExtensionActivator: NSObject {
 
     /// How long the system has to tell which extensions there are.
     private static let lookTime = Duration.seconds(5)
-    /// Where the version is kept that the user has removed.
+    /// Where the version is kept that the user has removed. `install.sh` deletes both
+    /// of these.
     private static let removedVersionKey = "RemovedExtensionVersion"
+    /// Where the version is kept that was active the last time.
+    private static let installedVersionKey = "InstalledExtensionVersion"
 
     /// How far the extension has come.
     private(set) var activation: ExtensionActivation
@@ -32,21 +35,35 @@ final class ExtensionActivator: NSObject {
         let folder = Bundle.main.bundleURL.appending(path: "Contents/Library/SystemExtensions/\(GuardService.name).systemextension")
         let version = Bundle(url: folder)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         activation = ExtensionActivation(
-            bundledVersion: version.flatMap(ExtensionVersion.init), removedVersion: Self.rememberedVersion
+            bundledVersion: version.flatMap(ExtensionVersion.init), removedVersion: Self.rememberedVersion(Self.removedVersionKey),
+            installedVersion: Self.rememberedVersion(Self.installedVersionKey)
         )
         super.init()
     }
 
-    /// What the user has removed, as this or another process of the app has kept it.
-    private static var rememberedVersion: ExtensionVersion? {
-        UserDefaults.standard.string(forKey: removedVersionKey).flatMap(ExtensionVersion.init)
+    /// What this or another process of the app has kept.
+    private static func rememberedVersion(_ key: String) -> ExtensionVersion? {
+        UserDefaults.standard.string(forKey: key).flatMap(ExtensionVersion.init)
+    }
+
+    /// Keeps what the next process of the app has to know.
+    private func remember() {
+        for (key, version) in [
+            (Self.removedVersionKey, activation.removedVersion), (Self.installedVersionKey, activation.installedVersion),
+        ] where version != Self.rememberedVersion(key) {
+            if let version {
+                UserDefaults.standard.set(version.description, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
     }
 
     /// Has the extension activated because the user wants it, even if they have
     /// removed it before.
     func install() {
         activation.forgetRemoval()
-        rememberRemoval()
+        remember()
         activateIfNeeded()
     }
 
@@ -57,9 +74,14 @@ final class ExtensionActivator: NSObject {
             #log(.default, "this app has no extension to activate")
             return
         }
+        // Two at a time would end each other, and the user could see the failure of the
+        // one while the system waits for them because of the other.
+        guard !pending.values.contains(where: { $0 == .look || $0 == .activate }) else {
+            return
+        }
         #log(.default, "this app has extension \(version, privacy: .public)")
         // It can have been removed with an argument while this process runs.
-        activation.recallRemoval(of: Self.rememberedVersion)
+        activation.recallRemoval(of: Self.rememberedVersion(Self.removedVersionKey))
         let request = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: GuardService.name, queue: .main)
         submit(request, for: .look)
         Task {
@@ -86,21 +108,12 @@ final class ExtensionActivator: NSObject {
             removalContinuations.append(continuation)
             if removalContinuations.count == 1 {
                 activation.removalHasBegun()
-                rememberRemoval()
+                remember()
                 submit(.deactivationRequest(forExtensionWithIdentifier: GuardService.name, queue: .main), for: .remove)
             }
         }
-        rememberRemoval()
+        remember()
         return removal
-    }
-
-    /// Keeps what the user has removed for the next time the app is opened.
-    private func rememberRemoval() {
-        if let version = activation.removedVersion {
-            UserDefaults.standard.set(version.description, forKey: Self.removedVersionKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: Self.removedVersionKey)
-        }
     }
 
     // MARK: - Requests
@@ -125,7 +138,7 @@ final class ExtensionActivator: NSObject {
     private func activateWithoutKnowing(_ reason: String) {
         #log(.error, "cannot tell which extensions there are: \(reason, privacy: .public)")
         let needsActivation = activation.activatesWithoutKnowing()
-        logState()
+        stateHasChanged()
         if needsActivation {
             activate()
         }
@@ -138,7 +151,9 @@ final class ExtensionActivator: NSObject {
         continuations.forEach { $0.resume(returning: removal) }
     }
 
-    private func logState() {
+    /// Call this after everything that can have changed the state.
+    private func stateHasChanged() {
+        remember()
         #log(.default, "extension: \(String(describing: self.activation.state), privacy: .public)")
     }
 }
@@ -157,7 +172,7 @@ extension ExtensionActivator: OSSystemExtensionRequestDelegate {
         }
         #log(.default, "the system has \(String(describing: copies), privacy: .public)")
         let needsActivation = activation.needsActivation(given: copies)
-        logState()
+        stateHasChanged()
         if needsActivation {
             activate()
         }
@@ -181,7 +196,7 @@ extension ExtensionActivator: OSSystemExtensionRequestDelegate {
         // Removing needs a password instead, and that is asked for by itself.
         if pending[request] == .activate {
             activation.needsApproval()
-            logState()
+            stateHasChanged()
         }
     }
 
@@ -191,7 +206,7 @@ extension ExtensionActivator: OSSystemExtensionRequestDelegate {
         case .activate:
             _ = finish(request)
             activation.activationHasFinished(needsRestart: needsRestart)
-            logState()
+            stateHasChanged()
         case .remove:
             _ = finish(request)
             finishRemoval(activation.removalHasFinished(needsRestart: needsRestart))
@@ -213,7 +228,7 @@ extension ExtensionActivator: OSSystemExtensionRequestDelegate {
             activateWithoutKnowing(error.localizedDescription)
         case .activate:
             activation.activationHasFailed(failure)
-            logState()
+            stateHasChanged()
         case .remove:
             finishRemoval(activation.removalHasFailed(failure))
         case nil:
@@ -225,6 +240,7 @@ extension ExtensionActivator: OSSystemExtensionRequestDelegate {
         switch (error as? OSSystemExtensionError)?.code {
         case .extensionNotFound: .notFound
         case .requestCanceled: .cancelled
+        case .requestSuperseded: .superseded
         case .authorizationRequired: .other(reason: "The password of an administrator was not entered.")
         default: .other(reason: error.localizedDescription)
         }

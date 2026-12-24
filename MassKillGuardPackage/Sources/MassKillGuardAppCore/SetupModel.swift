@@ -8,6 +8,13 @@ public enum NotificationPermission: Equatable, Sendable {
     case undecided
     case allowed
     case denied
+
+    /// - Parameter isDecided: Whether the user has answered when the system asked.
+    public init(_ settings: NotificationSettings, isDecided: Bool) {
+        // The same as when something has to be told: with nothing to see anywhere, the
+        // extension notifies the user, and they should find out here why.
+        self = !isDecided ? .undecided : settings.reachesUser ? .allowed : .denied
+    }
 }
 
 /// What the user has to do until this Mac is protected.

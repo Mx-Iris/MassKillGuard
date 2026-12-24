@@ -79,8 +79,9 @@ extensionList() {
     systemextensionsctl list 2> /dev/null | grep -F "$extension (" || true
 }
 
-activeVersion() {
-    extensionList | sed -nE 's|.*\([^/)]*/([^)]*)\).*\[activated enabled\].*|\1|p' | sort -V | tail -1
+# Also one that waits for the user or is turned off.
+installedVersion() {
+    extensionList | sed -nE 's|.*\([^/)]*/([^)]*)\).*\[activated [^]]*\].*|\1|p' | sort -V | tail -1
 }
 
 # Also one that waits for the user or is turned off. One that only waits for the next restart to be
@@ -141,7 +142,7 @@ removeHolders() {
 # Puts the app in its place in one step, so that there is never half an app. Everybody who
 # administers the Mac can write to /Applications, so nothing there stays the way it was looked at.
 placeApplication() { # <app>
-    local kept
+    local kept hasOldApplication=false
     holder=$(sudo mktemp -d $holderPrefix.XXXXXX)
     if [[ $(stat -f %d $holder) != $(stat -f %d ${application:h}) ]] \
         || ! sudo ditto --noacl --noqtn $1 $holder/new.app \
@@ -152,16 +153,18 @@ placeApplication() { # <app>
     trap '' INT TERM HUP
     if [[ -e $application || -L $application ]]; then
         sudo mv $application $holder/old.app || fail "$application cannot be replaced"
+        hasOldApplication=true
     fi
     # `mv` also succeeds when it has done nothing, or when it has moved the app into a directory that
     # somebody has put there at the last moment. So only what is there now counts.
     sudo mv -n $holder/new.app $application || true
     if sudo test -e $holder/new.app || ! isSafe $application || [[ $(versionOf $application) != $version ]]; then
-        if sudo test -e $holder/old.app; then
+        if $hasOldApplication; then
             [[ -e $application || -L $application ]] || sudo mv -n $holder/old.app $application || true
         fi
-        if sudo test -e $holder/old.app; then
-            # Without it nobody could remove the extension.
+        # Only when it is certain that it is back. `sudo` itself can fail too, and without the app
+        # nobody could remove the extension.
+        if $hasOldApplication && { ! sudo test ! -e $holder/old.app || ! isSafe $application; }; then
             kept=$holder/old.app holder=
             fail "$application could not be replaced, because something else is there now. The app before is at $kept"
         fi
@@ -231,6 +234,8 @@ removeExtension() {
 }
 
 if $uninstalls; then
+    # Without an answer it would look as if there was no extension.
+    systemextensionsctl list > /dev/null 2>&1 || fail "macOS does not say which extensions it has, so nothing was removed. Try again."
     checkApplicationIsOurs
     user=$(screenUser) isComplete=true
     if [[ $user == root ]] && { [[ -e $application ]] || extensionIsInstalled; }; then
@@ -277,7 +282,10 @@ if [[ -d ${program:h} ]] && ! isSafe ${program:h}; then
 fi
 # Only the app can ask the system for the extension, and it has to run where the user is logged in.
 # Finding that out later would leave this Mac without the guard that it had before.
-[[ $(screenUser) != root ]] || fail "Nobody is logged in at the screen of this Mac, so nothing was changed. Log in first."
+requireScreenUser() {
+    [[ $(screenUser) != root ]] || fail "Nobody is logged in at the screen of this Mac, so nothing was changed. Log in first."
+}
+requireScreenUser
 checkApplicationIsOurs
 
 staging=$(mktemp -d)
@@ -309,18 +317,20 @@ version=$(versionOf $staging/MassKillGuard.app)
 [[ -n $version && $version == $(versionOf $staging/MassKillGuard.app/$extensionWithinApplication) ]] \
     || fail "the app and its extension have different versions"
 # Everything that would keep the new extension from taking over shows before anything is changed.
-active=$(activeVersion)
-if [[ -n $active && $(print -l $active $version | sort -V | tail -1) != $version ]]; then
-    fail "version $active is installed, which is newer than $version, so nothing was changed"
+current=$(installedVersion)
+if [[ -n $current && $(print -l $current $version | sort -V | tail -1) != $version ]]; then
+    fail "version $current is installed, which is newer than $version, so nothing was changed"
 fi
 for installed in /Library/SystemExtensions/*/$extension.systemextension(N); do
-    [[ $active == $version && $(versionOf $installed) == $version ]] || continue
+    [[ $current == $version && $(versionOf $installed) == $version ]] || continue
     installedHash=$(codeHashOf $installed)
     if [[ -n $installedHash && $installedHash != $(codeHashOf $staging/MassKillGuard.app/$extensionWithinApplication) ]]; then
         fail "another build of the same minute ($version) is installed, and macOS would keep it. Build again."
     fi
 done
 
+# Building can take long enough to log out.
+requireScreenUser
 # Whoever can write to a program that root runs is root, so all of this belongs to root.
 for needed in ${program:h} ${link:h}; do
     # Leaves a directory that exists the way it is.
@@ -350,7 +360,9 @@ failActivation() {
 
 quitApplication
 # Whoever installs the app wants its extension, even when they have removed the same version before.
-asScreenUser /usr/bin/defaults delete $applicationIdentifier RemovedExtensionVersion > /dev/null 2>&1 || true
+for key in RemovedExtensionVersion InstalledExtensionVersion; do
+    asScreenUser /usr/bin/defaults delete $applicationIdentifier $key > /dev/null 2>&1 || true
+done
 isOpen=false
 for attempt in {1..5}; do
     if asScreenUser /usr/bin/open $application; then isOpen=true; break; fi

@@ -501,7 +501,9 @@ inside first $firstVersion
 inside update $firstVersion $secondVersion
 if $restarts; then
     inside logout
-    session=$(ssh $connection $host 'sysctl -n kern.bootsessionuuid')
+    # Without it nobody could tell whether the machine has restarted.
+    session=$(ssh $connection $host 'sysctl -n kern.bootsessionuuid') && [[ -n $session ]] \
+        || { print "FAIL  the virtual machine does not say when it was started"; exit 1; }
     ssh $connection $host 'sudo shutdown -r now' > /dev/null 2>&1
     for attempt in {1..90}; do
         current=$(ssh $connection $host 'sysctl -n kern.bootsessionuuid' 2> /dev/null) && [[ -n $current && $current != $session ]] && break
