@@ -181,7 +181,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h1><span class="proposal-number">Draft</span> 图形界面与系统扩展</h1>
   <dl class="meta">
     <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
-    <div><dt>最后更新</dt><dd>2026-12-24</dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-25</dd></div>
     <div><dt>项目类型</dt><dd>app</dd></div>
     <div><dt>原文</dt><dd><code>draft-app-and-system-extension.md</code></dd></div>
   </dl>
@@ -346,12 +346,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <svg viewBox="0 0 1000 420" role="img" aria-label="Events window">
     <rect class="group" x="10" y="10" width="980" height="400" rx="10"/><text class="group-label" x="22" y="31">MainWindowController : NSWindowController</text>
     <rect class="box-added" x="25" y="42" width="950" height="40" rx="6"/><text x="37" y="59">All | Stopped | Recorded | Let go</text><text class="caption" x="37" y="75">outcomeFilter : NSSegmentedControl in NSToolbar · changeFilter(_:)</text>
-    <rect class="box-added" x="25" y="92" width="340" height="304" rx="6"/><text x="37" y="112">EventListViewController</text><text class="caption" x="37" y="128">NSTableView · NSTableViewDiffableDataSource</text>
-    <rect class="box-added" x="40" y="140" width="310" height="60" rx="6"/><text x="52" y="160">● pkill -f cat -u me</text><text class="caption" x="52" y="177">260 processes · 41 programs</text><text class="caption" x="52" y="192">14:02 · EventCellView</text>
-    <rect class="box-added" x="40" y="208" width="310" height="60" rx="6"/><text x="52" y="228">○ for p in $(pgrep …</text><text class="caption" x="52" y="245">7 processes · 6 programs</text><text class="caption" x="52" y="260">13:47</text>
+    <rect class="box-added" x="25" y="92" width="340" height="304" rx="6"/><text x="37" y="112">EventListViewController</text><text class="caption" x="37" y="128">NSTableView</text>
+    <rect class="box-added" x="40" y="140" width="310" height="44" rx="6"/><text x="52" y="159">Protecting this Mac</text><text class="caption" x="52" y="176">GuardStatusView · Resume while paused</text>
+    <rect class="box-added" x="40" y="192" width="310" height="60" rx="6"/><text x="52" y="212">● pkill -f cat -u me</text><text class="caption" x="52" y="229">260 processes · 41 programs</text><text class="caption" x="52" y="244">14:02 · EventCellView</text>
+    <rect class="box-added" x="40" y="260" width="310" height="60" rx="6"/><text x="52" y="280">○ for p in $(pgrep …</text><text class="caption" x="52" y="297">7 processes · 6 programs</text><text class="caption" x="52" y="312">13:47</text>
     <text class="caption" x="40" y="380">empty: "Nothing was stopped yet"</text>
     <rect class="box-added" x="380" y="92" width="595" height="304" rx="6"/><text x="392" y="112">EventDetailViewController</text>
-    <rect class="box-added" x="395" y="124" width="565" height="58" rx="6"/><text x="407" y="144">pkill -f cat -u me -n</text><text x="407" y="164">Would have ended 260 processes of 41 programs</text><text class="caption" x="407" y="177">commandLabel, reasonLabel</text>
+    <rect class="box-added" x="395" y="124" width="565" height="58" rx="6"/><text x="407" y="144">pkill -f cat -u me -n</text><text x="407" y="164">41 different programs at once are too much …</text><text class="caption" x="407" y="177">commandLabel, explanationLabel</text>
     <rect class="box-added" x="395" y="192" width="565" height="96" rx="6"/><text x="407" y="212">Xcode</text><text x="920" y="212">12</text><text x="407" y="234">claude</text><text x="920" y="234">9</text><text class="caption" x="407" y="276">programsTableView : NSTableView</text>
     <rect class="box-added" x="395" y="298" width="565" height="84" rx="6"/><text x="407" y="318">Started by   zsh ← claude ← herdr</text><text x="407" y="340">Where   herdr pane w2A:p1, ~/Project</text><text class="caption" x="407" y="370">sourceGridView : NSGridView</text>
   </svg>
@@ -359,12 +360,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
   <h3>同一个窗口，扩展没在运行</h3>
   <div class="figure">
-  <svg viewBox="0 0 1000 210" role="img" aria-label="Setup in the same window">
-    <rect class="group" x="10" y="10" width="980" height="190" rx="10"/><text class="group-label" x="22" y="31">SetupViewController : NSViewController</text>
+  <svg viewBox="0 0 1000 250" role="img" aria-label="Setup in the same window">
+    <rect class="group" x="10" y="10" width="980" height="230" rx="10"/><text class="group-label" x="22" y="31">SetupViewController : NSViewController</text>
     <text x="30" y="60">MassKillGuard is not protecting this Mac</text>
     <rect class="box-added" x="25" y="74" width="950" height="34" rx="6"/><text x="37" y="96">1 ✓ Install the extension</text>
     <rect class="box-added" x="25" y="114" width="950" height="34" rx="6"/><text x="37" y="136">2 … Allow it in System Settings</text><text x="730" y="136">[Open System Settings]</text>
     <rect class="box-added" x="25" y="154" width="950" height="34" rx="6"/><text x="37" y="176">3 ○ Allow notifications (optional)</text><text x="730" y="176">[Allow…]</text>
+    <text x="420" y="220">[Show Recorded Events]</text>
   </svg>
   </div>
 
@@ -399,7 +401,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           <ul>
             <li><span class="node node-added">EventListViewController <span class="type">: NSViewController</span></span>
               <ul>
-                <li><span class="node node-added">NSTableView</span><span class="note">NSTableViewDiffableDataSource, delegate: EventListViewController</span>
+                <li><span class="node node-added">GuardStatusView <span class="type">: NSView</span></span><span class="note">value: GuardModel.state</span></li>
+                <li><span class="node node-added">NSTableView</span><span class="note">dataSource, delegate: EventListViewController</span>
                   <ul><li><span class="node node-added">EventCellView <span class="type">: NSTableCellView</span></span><span class="note">value: LoggedEvent</span></li></ul>
                 </li>
               </ul>
@@ -514,13 +517,14 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td><code>Sources/MassKillGuardEngine/InstalledExtension.swift</code> · <code>InstalledExtension</code></td><td><span class="tag tag-added">新增</span></td><td>问扩展的 Mach 服务，看它在不在运行</td><td>只有 root 能登记那个服务，别人冒充不了</td><td class="numeric">4</td></tr>
         <tr><td><code>Sources/MassKillGuardAppCore/</code> · <code>ExtensionVersion</code>、<code>ExtensionActivation</code></td><td><span class="tag tag-added">新增</span></td><td>比较版本；激活状态怎么变</td><td>app target 里的代码单元测试够不着</td><td class="numeric">4</td></tr>
         <tr><td><code>Sources/MassKillGuardAppCore/</code> · <code>GuardConnection</code>、<code>GuardModel</code>、<code>EventListModel</code>、<code>SettingsModel</code>、<code>SetupModel</code></td><td><span class="tag tag-added">新增</span></td><td>连接与重连；各界面的状态</td><td>不依赖 AppKit，可单独测</td><td class="numeric">5–8</td></tr>
+        <tr><td><code>Sources/MassKillGuardAppCore/</code> · <code>EventLogFollower</code>、<code>EventStore</code>、<code>EventDetails</code>、<code>MainWindowModel</code></td><td><span class="tag tag-added">新增</span></td><td>一块块读日志、只读新增的；详情的文字；窗口显示引导还是记录</td><td>日志可能有 20 MB，菜单和窗口共用一份</td><td class="numeric">6</td></tr>
         <tr><td><code>Sources/MassKillGuardUI/</code>、<code>Sources/MassKillGuardApp/</code></td><td><span class="tag tag-added">新增</span></td><td>只做再导出</td><td>壳只 <code>import MassKillGuardApp</code></td><td class="numeric">5</td></tr>
         <tr><td><code>Tests/MassKillGuardEngineTests/</code>、<code>Tests/MassKillGuardAppCoreTests/</code></td><td><span class="tag tag-added">新增</span></td><td>现有 <code>MassKillGuardTests</code> 并入前者</td><td>跟着模块走</td><td class="numeric">1–8</td></tr>
         <tr><td><code>MassKillGuard.xcodeproj</code></td><td><span class="tag tag-added">新增</span></td><td>两个 target：<code>MassKillGuard</code>（app）、<code>MassKillGuardExtension</code>（系统扩展）</td><td>包做不出这两种产物</td><td class="numeric">4、5</td></tr>
         <tr><td><code>MassKillGuardExtension/main.swift</code>、<code>Info.plist</code>、<code>.entitlements</code></td><td><span class="tag tag-added">新增</span></td><td>启动 <code>GuardEngine</code> 与 <code>GuardServiceHost</code>；声明 <code>NSEndpointSecurityMachServiceName</code></td><td>扩展只是外壳</td><td class="numeric">4</td></tr>
         <tr><td><code>MassKillGuard/AppDelegate.swift</code>、<code>ExtensionActivator.swift</code></td><td><span class="tag tag-added">新增</span></td><td>装配；提激活、替换、停用请求；<code>--deactivate</code> 供卸载用</td><td><code>OSSystemExtensionRequest</code> 只能由 app 提</td><td class="numeric">4、5</td></tr>
         <tr><td><code>MassKillGuard/StatusItem/StatusItemController.swift</code></td><td><span class="tag tag-added">新增</span></td><td>图标与菜单</td><td>—</td><td class="numeric">5</td></tr>
-        <tr><td><code>MassKillGuard/Main/</code> · <code>MainWindowController</code>、<code>MainSplitViewController</code>、<code>EventListViewController</code>、<code>EventCellView</code>、<code>EventDetailViewController</code>、<code>SetupViewController</code></td><td><span class="tag tag-added">新增</span></td><td>记录窗口与引导</td><td>—</td><td class="numeric">5、6</td></tr>
+        <tr><td><code>MassKillGuard/Main/</code> · <code>MainWindowController</code>、<code>MainSplitViewController</code>、<code>EventListViewController</code>、<code>EventCellView</code>、<code>EventDetailViewController</code>、<code>GuardStatusView</code>、<code>SetupViewController</code></td><td><span class="tag tag-added">新增</span></td><td>记录窗口与引导</td><td>—</td><td class="numeric">5、6</td></tr>
         <tr><td><code>MassKillGuard/SystemSettings.swift</code>、<code>Notifications/NotificationPermissionController.swift</code></td><td><span class="tag tag-added">新增</span></td><td>打开系统设置里对应的那一页；问系统能不能发通知</td><td>引导的两个按钮要用</td><td class="numeric">5</td></tr>
         <tr><td><code>MassKillGuard/InterfaceRenderer.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>--render-interface &lt;目录&gt;</code>：用假数据把各状态的窗口、菜单、图标画成图片</td><td>从 ssh 截不了虚拟机的屏幕</td><td class="numeric">5–8</td></tr>
         <tr><td><code>MassKillGuard/AppIcon.icon</code></td><td><span class="tag tag-added">新增</span></td><td>自己画的盾牌加四个小方块</td><td>没有图标时系统显示通用图标，还会一直记着</td><td class="numeric">5</td></tr>
@@ -691,7 +695,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   </div>
   <div class="callout callout-warning">
     <p class="callout-title">没有验证的</p>
-    <p>推测可行，由对应步骤的验收确认：扩展代 app 弹系统密码框；重装后通知权限还在不在。步骤 4 已确认：扩展能做授权类（不只是通知类）的决定，macOS 26.6.2 上也能激活。</p>
+    <p>推测可行，由对应步骤的验收确认：重装后通知权限还在不在。已确认：扩展能做授权类（不只是通知类）的决定，macOS 26.6.2 上也能激活（步骤 4）；扩展能替 app 弹出系统密码框，发起方离开后密码框关不掉、但什么都不会写（步骤 7 之前实测）。</p>
   </div>
   <p><strong>通信用什么</strong>：用户自己的 <code>swift-helper-service</code> 有现成的类型化请求，但它的处理函数拿不到连接、不能反向推送，还会带进一个谁都能往里登记的端点表。Foundation 的 <code>NSXPCConnection</code> 在小实验里已经跑通，两个方向都能发。</p>
 </section>
@@ -731,7 +735,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>22 条，最近一条：app 图标自己画，不用 SF Symbols 的图形</summary>
+    <summary>25 条，最近一条：说明文字按结果分开写</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -759,6 +763,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-24</td><td>扩展断开 4 秒后才显示「没在运行」，一旦显示至少保持 3 秒</td><td>崩溃后系统约 5 秒拉起扩展，立刻显示会一闪而过；4 秒仍在「5 秒内看得出」之内。代价是恢复后最多晚 3 秒显示「保护中」</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>第一次得到答复之前显示「Connecting…」</td><td>还不知道的时候，说「没在运行」或「保护中」都是错的</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>app 图标自己画，不用 SF Symbols 的图形</td><td>SF Symbols 的许可不允许用作 app 图标；要赶在装上真机之前有图标，系统会一直记着第一次看到的</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>记录列表用普通数据源，否掉 <code>NSTableViewDiffableDataSource</code></td><td>日志可能有上万条，每次来新事件都比对整份快照太慢；模型自己知道加了哪几条</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>扩展没在运行时先显示引导，也能在同一个窗口里切到记录</td><td>出事之后最想看的就是记录，这时扩展可能正好没在运行</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>说明文字按结果分开写</td><td>原来对信号层一律写「was stopped」，只记录、放行、暂停中的都不对</td></tr>
       </tbody>
     </table>
     </div>

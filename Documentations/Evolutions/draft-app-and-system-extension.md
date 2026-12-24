@@ -3,7 +3,7 @@
 - **状态**: In Progress
 - **作者**: Mx-Iris
 - **创建日期**: 2026-12-24
-- **最后更新**: 2026-12-24
+- **最后更新**: 2026-12-25
 - **所属愿景**: 无
 - **关联提案**: [0001](0001-mass-kill-guard-initial-design.md)（初始设计：命令行加后台服务），本提案换掉它的安装形态，拦截规则不变
 - **实现分支 / PR**: `feature/app-and-system-extension`
@@ -56,7 +56,7 @@
 | 普通用户能不能挪走归 root 所有的 app | 不能 | `mv: … Permission denied` |
 | 临时签名的 app 能不能拿到通知权限 | 能 | `notifications granted: true` |
 
-**没有验证的**（推测可行，由对应步骤的验收确认）：扩展代 app 弹系统密码框；重装后通知权限还在不在。步骤 4 已确认：扩展能做授权类（不只是通知类）的决定，macOS 26.6.2 上也能激活。
+**没有验证的**（推测可行，由对应步骤的验收确认）：重装后通知权限还在不在。已确认：扩展能做授权类（不只是通知类）的决定，macOS 26.6.2 上也能激活（步骤 4）；扩展能替 app 弹出系统密码框，发起方离开后密码框关不掉、但什么都不会写（步骤 7 之前实测）。
 
 **通信用什么**：用户自己的 `swift-helper-service` 有现成的类型化请求，但它的处理函数拿不到连接、不能反向推送，还会带进一个谁都能往里登记的端点表。Foundation 的 `NSXPCConnection` 在小实验里已经跑通，两个方向都能发。
 
@@ -117,13 +117,14 @@
 | `Sources/MassKillGuardEngine/InstalledExtension.swift` · `InstalledExtension` | 新增 | 问扩展的 Mach 服务，看它在不在运行 | 只有 root 能登记那个服务，别人冒充不了 | 4 |
 | `Sources/MassKillGuardAppCore/` · `ExtensionVersion`、`ExtensionActivation` | 新增 | 比较版本；激活状态怎么变 | app target 里的代码单元测试够不着 | 4 |
 | `Sources/MassKillGuardAppCore/` · `GuardConnection`、`GuardModel`、`EventListModel`、`SettingsModel`、`SetupModel` | 新增 | 连接与重连；各界面的状态 | 不依赖 AppKit，可单独测 | 5–8 |
+| `Sources/MassKillGuardAppCore/` · `EventLogFollower`、`EventStore`、`EventDetails`、`MainWindowModel` | 新增 | 一块块读日志、只读新增的；详情的文字；窗口显示引导还是记录 | 日志可能有 20 MB，菜单和窗口共用一份 | 6 |
 | `Sources/MassKillGuardUI/`、`Sources/MassKillGuardApp/` | 新增 | 只做再导出 | 壳只 `import MassKillGuardApp` | 5 |
 | `Tests/MassKillGuardEngineTests/`、`Tests/MassKillGuardAppCoreTests/` | 新增 | 现有 `MassKillGuardTests` 并入前者 | 跟着模块走 | 1–8 |
 | `MassKillGuard.xcodeproj` | 新增 | 两个 target：`MassKillGuard`（app）、`MassKillGuardExtension`（系统扩展） | 包做不出这两种产物 | 4、5 |
 | `MassKillGuardExtension/main.swift`、`Info.plist`、`.entitlements` | 新增 | 启动 `GuardEngine` 与 `GuardServiceHost`；声明 `NSEndpointSecurityMachServiceName` | 扩展只是外壳 | 4 |
 | `MassKillGuard/AppDelegate.swift`、`ExtensionActivator.swift` | 新增 | 装配；提激活、替换、停用请求；`--deactivate` 供卸载用 | `OSSystemExtensionRequest` 只能由 app 提 | 4、5 |
 | `MassKillGuard/StatusItem/StatusItemController.swift` | 新增 | 图标与菜单 | — | 5 |
-| `MassKillGuard/Main/` · `MainWindowController`、`MainSplitViewController`、`EventListViewController`、`EventCellView`、`EventDetailViewController`、`SetupViewController` | 新增 | 记录窗口与引导 | — | 5、6 |
+| `MassKillGuard/Main/` · `MainWindowController`、`MainSplitViewController`、`EventListViewController`、`EventCellView`、`EventDetailViewController`、`GuardStatusView`、`SetupViewController` | 新增 | 记录窗口与引导 | — | 5、6 |
 | `MassKillGuard/SystemSettings.swift`、`Notifications/NotificationPermissionController.swift` | 新增 | 打开系统设置里对应的那一页；问系统能不能发通知 | 引导的两个按钮要用 | 5 |
 | `MassKillGuard/InterfaceRenderer.swift` | 新增 | `--render-interface <目录>`：用假数据把各状态的窗口、菜单、图标画成图片 | 从 ssh 截不了虚拟机的屏幕 | 5–8 |
 | `MassKillGuard/AppIcon.icon` | 新增 | 自己画的盾牌加四个小方块 | 没有图标时系统显示通用图标，还会一直记着 | 5 |
@@ -215,9 +216,11 @@
 │ NSToolbar   [outcomeFilter: NSSegmentedControl  All|Stopped|Recorded|Let go]│
 ├─ MainSplitViewController : NSSplitViewController ───────────────────────────┤
 │ EventListViewController    │ EventDetailViewController                      │
+│ GuardStatusView            │  titleLabel     Stopped before it could start  │
+│   Protecting this Mac      │                                                │
 │ ┌ NSTableView ───────────┐ │  commandLabel   pkill -f cat -u me -n          │
-│ │ EventCellView          │ │  reasonLabel    Would have ended 260 processes │
-│ │ ● pkill -f cat -u me   │ │                 of 41 programs                 │
+│ │ EventCellView          │ │  explanationLabel  41 different programs at    │
+│ │ ● pkill -f cat -u me   │ │                 once are too much …            │
 │ │   260 · 41 programs    │ │  ┌ programsTableView : NSTableView ──────────┐ │
 │ │   14:02                │ │  │ Xcode                                  12 │ │
 │ ├────────────────────────┤ │  │ claude                                  9 │ │
@@ -227,6 +230,7 @@
 │                            │   Where       herdr pane w2A:p1, ~/Project     │
 └────────────────────────────┴────────────────────────────────────────────────┘
  empty: "Nothing was stopped yet" (NSContentUnavailableConfiguration)
+ paused: GuardStatusView has Resume;  not running: Set Up…
 ```
 
 同一个窗口，扩展没在运行：
@@ -238,6 +242,7 @@
 │   1 ✓ Install the extension                                                 │
 │   2 … Allow it in System Settings        [Open System Settings]             │
 │   3 ○ Allow notifications (optional)     [Allow…]                           │
+│                       [Show Recorded Events]                                │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -266,7 +271,8 @@
 +     outcomeFilter : NSSegmentedControl     action: changeFilter(_:)
 +   MainSplitViewController : NSSplitViewController      while the extension runs
 +     EventListViewController : NSViewController
-+       NSTableView                          NSTableViewDiffableDataSource, delegate: EventListViewController
++       GuardStatusView : NSView             value: GuardModel.state
++       NSTableView                          dataSource, delegate: EventListViewController
 +         EventCellView : NSTableCellView    value: LoggedEvent
 +     EventDetailViewController : NSViewController       value: EventListModel.selectedEvent
 +       commandLabel, reasonLabel : NSTextField
@@ -494,3 +500,6 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-24 | 扩展断开 4 秒后才显示「没在运行」，一旦显示至少保持 3 秒 | 崩溃后系统约 5 秒拉起扩展，立刻显示会一闪而过；4 秒仍在「5 秒内看得出」之内。代价是恢复后最多晚 3 秒显示「保护中」 |
 | 2026-12-24 | 第一次得到答复之前显示「Connecting…」 | 还不知道的时候，说「没在运行」或「保护中」都是错的 |
 | 2026-12-24 | app 图标自己画，不用 SF Symbols 的图形 | SF Symbols 的许可不允许用作 app 图标；要赶在装上真机之前有图标，系统会一直记着第一次看到的 |
+| 2026-12-25 | 记录列表用普通数据源，否掉 `NSTableViewDiffableDataSource` | 日志可能有上万条，每次来新事件都比对整份快照太慢；模型自己知道加了哪几条 |
+| 2026-12-25 | 扩展没在运行时先显示引导，也能在同一个窗口里切到记录 | 出事之后最想看的就是记录，这时扩展可能正好没在运行 |
+| 2026-12-25 | 说明文字按结果分开写 | 原来对信号层一律写「was stopped」，只记录、放行、暂停中的都不对 |
