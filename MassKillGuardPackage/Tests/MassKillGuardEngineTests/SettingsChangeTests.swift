@@ -78,7 +78,7 @@ struct SettingsChangeTests {
             #expect(text.contains("…"))
         }
         let quoted = description(to: KillPolicy(protectedCommands: [["herdr", "server"], [#"a"; nothing else"#]]))
-        #expect(quoted.contains(#""'a'; nothing else''""#))
+        #expect(quoted.contains(#": "'a'; nothing else'"."#))
     }
 
     @Test("a different name that looks the same is still a loss")
