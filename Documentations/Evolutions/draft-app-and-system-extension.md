@@ -420,9 +420,9 @@ app 需要 `com.apple.developer.system-extension.install`，扩展需要 `com.ap
    - 验收：`check-installation.zsh vm@… --restart` 在 26.6.2 上跑 → 退出码 0（第一次要你在虚拟机里点允许）
    - 证据：`9d7f539` 上 `check-installation.zsh vm@… --restart` → 退出码 0，19 项 PASS，包括 `a newer version is installed without asking anybody`、`an extension that is killed comes back`、`the extension runs after a restart, with its settings`；用户在 26.6.2 里允许了一次
 
-C1. **检查点：扩展和第一版拦得一样** —— 依赖：步骤 4
+C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖：步骤 4
    - 验收：26.6.2 上 `mass-kill-guard-checks --installed` 加危险检查 → 退出码 0，包括重演事故（本会结束 52 个进程，一个都不死）与恶意正则
-   - 证据：
+   - 证据：`21f5c3d` 上 `run-virtual-machine-checks.zsh vm@… --installed --allow-dangerous` → 退出码 0，`38 passed, 0 failed`；重演事故那项 `PASS  the command of the accident ends nothing`；按设计跳过 2 项（都要拿没有守卫的机器作对照）
 
 5. **菜单栏与引导** —— `AppCore`、`StatusItemController`、`MainWindowController`、`SetupViewController`
    - 依赖：步骤 4
