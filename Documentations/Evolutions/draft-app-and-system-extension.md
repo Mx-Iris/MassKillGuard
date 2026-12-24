@@ -124,6 +124,9 @@
 | `MassKillGuard/AppDelegate.swift`、`ExtensionActivator.swift` | 新增 | 装配；提激活、替换、停用请求；`--deactivate` 供卸载用 | `OSSystemExtensionRequest` 只能由 app 提 | 4、5 |
 | `MassKillGuard/StatusItem/StatusItemController.swift` | 新增 | 图标与菜单 | — | 5 |
 | `MassKillGuard/Main/` · `MainWindowController`、`MainSplitViewController`、`EventListViewController`、`EventCellView`、`EventDetailViewController`、`SetupViewController` | 新增 | 记录窗口与引导 | — | 5、6 |
+| `MassKillGuard/SystemSettings.swift`、`Notifications/NotificationPermissionController.swift` | 新增 | 打开系统设置里对应的那一页；问系统能不能发通知 | 引导的两个按钮要用 | 5 |
+| `MassKillGuard/InterfaceRenderer.swift` | 新增 | `--render-interface <目录>`：用假数据把各状态的窗口、菜单、图标画成图片 | 从 ssh 截不了虚拟机的屏幕 | 5–8 |
+| `MassKillGuard/AppIcon.icon` | 新增 | 自己画的盾牌加四个小方块 | 没有图标时系统显示通用图标，还会一直记着 | 5 |
 | `MassKillGuard/Settings/` · `SettingsWindowController`、`SettingsViewController` | 新增 | 设置窗口 | — | 7 |
 | `MassKillGuard/AuthorizationRequester.swift` | 新增 | 做出交给扩展的授权凭据 | — | 7 |
 | `MassKillGuard/Notifications/NotificationController.swift` | 新增 | 发通知，处理两个按钮 | — | 8 |
@@ -131,6 +134,7 @@
 | `local.mass-kill-guard.plist` | 删除 | — | 不再有后台服务 | 9 |
 | `Sources/mass-kill-guard-checks/` | 修改 | 加暂停与密码核验的检查；加 `--installed`：不自己起守卫，测已经装好的扩展 | 要证明扩展里的行为和第一版一样 | 2–4 |
 | `Scripts/run-virtual-machine-checks.zsh`、`Scripts/check-installation.zsh` | 修改 | 新的包路径；装 app、升级、重启、卸载 | — | 1、4、9 |
+| `Scripts/check-app.zsh` | 新增 | 在虚拟机里打开 app，靠它写的系统日志核对状态，再取回界面图片 | 界面不能由 agent 去点 | 5–8 |
 | `README.md`、`Documentations/Guides/UsingMassKillGuard.md`、`Documentations/Internal/MassKillGuardImplementation.md` | 修改 | 装法、界面、暂停、谁核验密码、为什么命令行不在 app 里 | 行为变了 | 9 |
 
 ## 架构图
@@ -486,3 +490,6 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-24 | `daemon` 靠问扩展的 Mach 服务判断它在不在，否掉看进程名和状态文件 | 进程名谁都能取，状态文件会残留；服务在但 15 秒没答复也算在运行 |
 | 2026-12-24 | 签名仍由 `install.sh` 做 | 实测 Xcode 27.2 能给带受限权限的扩展做临时签名，原先的推测不成立；留在安装时做，是因为产物常要搬到另一台装 |
 | 2026-12-24 | 扩展装进虚拟机之后，检查改用 `--installed` | 扩展停用要在屏幕上输密码，留着时别的守卫启动不了；要拿「没有守卫」作对照的两项在这个模式下跳过 |
+| 2026-12-24 | 扩展断开 4 秒后才显示「没在运行」，一旦显示至少保持 3 秒 | 崩溃后系统约 5 秒拉起扩展，立刻显示会一闪而过；4 秒仍在「5 秒内看得出」之内。代价是恢复后最多晚 3 秒显示「保护中」 |
+| 2026-12-24 | 第一次得到答复之前显示「Connecting…」 | 还不知道的时候，说「没在运行」或「保护中」都是错的 |
+| 2026-12-24 | app 图标自己画，不用 SF Symbols 的图形 | SF Symbols 的许可不允许用作 app 图标；要赶在装上真机之前有图标，系统会一直记着第一次看到的 |

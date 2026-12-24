@@ -521,6 +521,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td><code>MassKillGuard/AppDelegate.swift</code>、<code>ExtensionActivator.swift</code></td><td><span class="tag tag-added">新增</span></td><td>装配；提激活、替换、停用请求；<code>--deactivate</code> 供卸载用</td><td><code>OSSystemExtensionRequest</code> 只能由 app 提</td><td class="numeric">4、5</td></tr>
         <tr><td><code>MassKillGuard/StatusItem/StatusItemController.swift</code></td><td><span class="tag tag-added">新增</span></td><td>图标与菜单</td><td>—</td><td class="numeric">5</td></tr>
         <tr><td><code>MassKillGuard/Main/</code> · <code>MainWindowController</code>、<code>MainSplitViewController</code>、<code>EventListViewController</code>、<code>EventCellView</code>、<code>EventDetailViewController</code>、<code>SetupViewController</code></td><td><span class="tag tag-added">新增</span></td><td>记录窗口与引导</td><td>—</td><td class="numeric">5、6</td></tr>
+        <tr><td><code>MassKillGuard/SystemSettings.swift</code>、<code>Notifications/NotificationPermissionController.swift</code></td><td><span class="tag tag-added">新增</span></td><td>打开系统设置里对应的那一页；问系统能不能发通知</td><td>引导的两个按钮要用</td><td class="numeric">5</td></tr>
+        <tr><td><code>MassKillGuard/InterfaceRenderer.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>--render-interface &lt;目录&gt;</code>：用假数据把各状态的窗口、菜单、图标画成图片</td><td>从 ssh 截不了虚拟机的屏幕</td><td class="numeric">5–8</td></tr>
+        <tr><td><code>MassKillGuard/AppIcon.icon</code></td><td><span class="tag tag-added">新增</span></td><td>自己画的盾牌加四个小方块</td><td>没有图标时系统显示通用图标，还会一直记着</td><td class="numeric">5</td></tr>
         <tr><td><code>MassKillGuard/Settings/</code> · <code>SettingsWindowController</code>、<code>SettingsViewController</code></td><td><span class="tag tag-added">新增</span></td><td>设置窗口</td><td>—</td><td class="numeric">7</td></tr>
         <tr><td><code>MassKillGuard/AuthorizationRequester.swift</code></td><td><span class="tag tag-added">新增</span></td><td>做出交给扩展的授权凭据</td><td>—</td><td class="numeric">7</td></tr>
         <tr><td><code>MassKillGuard/Notifications/NotificationController.swift</code></td><td><span class="tag tag-added">新增</span></td><td>发通知，处理两个按钮</td><td>—</td><td class="numeric">8</td></tr>
@@ -528,6 +531,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td><code>local.mass-kill-guard.plist</code></td><td><span class="tag tag-removed">删除</span></td><td>—</td><td>不再有后台服务</td><td class="numeric">9</td></tr>
         <tr><td><code>Sources/mass-kill-guard-checks/</code></td><td><span class="tag tag-changed">修改</span></td><td>加暂停与密码核验的检查；加 <code>--installed</code>：不自己起守卫，测已经装好的扩展</td><td>要证明扩展里的行为和第一版一样</td><td class="numeric">2–4</td></tr>
         <tr><td><code>Scripts/run-virtual-machine-checks.zsh</code>、<code>Scripts/check-installation.zsh</code></td><td><span class="tag tag-changed">修改</span></td><td>新的包路径；装 app、升级、重启、卸载</td><td>—</td><td class="numeric">1、4、9</td></tr>
+        <tr><td><code>Scripts/check-app.zsh</code></td><td><span class="tag tag-added">新增</span></td><td>在虚拟机里打开 app，靠它写的系统日志核对状态，再取回界面图片</td><td>界面不能由 agent 去点</td><td class="numeric">5–8</td></tr>
         <tr><td><code>README.md</code>、<code>Documentations/Guides/UsingMassKillGuard.md</code>、<code>Documentations/Internal/MassKillGuardImplementation.md</code></td><td><span class="tag tag-changed">修改</span></td><td>装法、界面、暂停、谁核验密码、为什么命令行不在 app 里</td><td>行为变了</td><td class="numeric">9</td></tr>
       </tbody>
     </table>
@@ -727,7 +731,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>19 条，最近一条：扩展装进虚拟机之后，检查改用 <code>--installed</code></summary>
+    <summary>22 条，最近一条：app 图标自己画，不用 SF Symbols 的图形</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -752,6 +756,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-24</td><td><code>daemon</code> 靠问扩展的 Mach 服务判断它在不在，否掉看进程名和状态文件</td><td>进程名谁都能取，状态文件会残留；服务在但 15 秒没答复也算在运行</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>签名仍由 <code>install.sh</code> 做</td><td>实测 Xcode 27.2 能给带受限权限的扩展做临时签名，原先的推测不成立；留在安装时做，是因为产物常要搬到另一台装</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>扩展装进虚拟机之后，检查改用 <code>--installed</code></td><td>扩展停用要在屏幕上输密码，留着时别的守卫启动不了；要拿「没有守卫」作对照的两项在这个模式下跳过</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>扩展断开 4 秒后才显示「没在运行」，一旦显示至少保持 3 秒</td><td>崩溃后系统约 5 秒拉起扩展，立刻显示会一闪而过；4 秒仍在「5 秒内看得出」之内。代价是恢复后最多晚 3 秒显示「保护中」</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>第一次得到答复之前显示「Connecting…」</td><td>还不知道的时候，说「没在运行」或「保护中」都是错的</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>app 图标自己画，不用 SF Symbols 的图形</td><td>SF Symbols 的许可不允许用作 app 图标；要赶在装上真机之前有图标，系统会一直记着第一次看到的</td></tr>
       </tbody>
     </table>
     </div>
