@@ -1,12 +1,47 @@
-# 使用 MassKillGuard：什么时候拦、怎么放行
+# 使用 MassKillGuard：看状态、放行、暂停、改设置
 
-> 面向装了它的人。命令列表看 `README.md`，这里只写光看命令看不出来的事。标「实测」的来自 macOS 26.6.2 虚拟机。
+> 面向装了它的人。安装步骤与命令列表看 `README.md`，这里写界面上每一处是什么意思，以及光看界面和命令看不出来的事。标「实测」的来自 macOS 26.6.2 虚拟机。
+
+拦截由系统扩展来做，app 只负责显示和提请求。退出 app 之后照样拦，只是看不到状态。
+
+## 菜单栏图标
+
+| 图标 | 菜单第一行 | 意思 |
+|---|---|---|
+| 盾牌，里面一个勾 | `Protecting this Mac` | 超标的命令和信号都拦 |
+| 半边涂实的盾牌 | `Protecting this Mac`，下面一行 `Signals: only recorded` | `pkill`、`killall` 会拦，其他信号只记录 |
+| 圆圈里的暂停符号 | `Paused until …` | 到那个时间为止什么都不拦，只记录 |
+| 划掉的盾牌 | `Not running` | 没有东西在保护这台 Mac；菜单里多出 `Set Up…` |
+| 盾牌，里面一个感叹号 | 多一行 `Next mass kill: allowed until …` | 下一次大批量杀进程会放行，用掉或到点就恢复原样 |
+| 空心盾牌 | `Connecting…` | app 刚打开，还没问到结果 |
+
+菜单里还可能多出两行：`Waiting for the password…` 表示有一个密码框在等你；`The standard settings apply: …` 表示配置文件写坏了，正在用默认值，后面是原因。
+
+再往下是最近 5 次记录，点一条就在窗口里打开它。
 
 ## 被拦下时你会看到什么
 
 - 命令本身说不出原因：`pkill`、`killall` 显示 `Killed: 9`（退出码 137），循环 `kill` 报 `Operation not permitted`。
-- 系统通知说明是哪条命令、会结束多少、在哪个 herdr 窗格。它显示为「脚本编辑器」发的，要是关了「脚本编辑器」的通知就看不到。同一来源 10 秒内只弹一次。
-- 细节都在 `mass-kill-guard log --json` 里，包括命中的程序和是谁启动了这条命令。
+- 系统通知说明是哪条命令、会结束多少、谁启动的、在哪个 herdr 窗格或目录。同一来源 10 秒内只通知一次。
+
+通知上有两个按钮：
+
+| 按钮 | 做什么 |
+|---|---|
+| `Show` | 打开窗口，显示这一次的详情。直接点通知也一样 |
+| `Allow Next Time…` | 弹出密码框，输对了才放行。命令已经被拦掉，要在 60 秒内自己再执行一遍 |
+
+app 没开，或者没有允许它发通知时，由扩展代发：那种通知显示为「脚本编辑器」发的，没有这两个按钮，正文里写着放行用的命令。只关掉横幅、保留通知中心的，算已经通知过，不再代发。
+
+## 记录窗口
+
+菜单里选 `Show Events`。左边是记录，最新的在最上面；右边是详情：完整命令、为什么算太多、会结束哪些程序各几个、由谁启动、在哪个目录和 herdr 窗格。选中一条按 Command-C，复制整条命令。
+
+工具栏的筛选：`All` 全部，`Stopped` 被拦的，`Recorded` 只记录的，`Let go` 因为放行或暂停而通过的。
+
+扩展没在运行时，窗口先显示引导，告诉你还差哪一步；点 `Show Recorded Events` 仍能看以前的记录。
+
+日志只留最近的：满 10 MB 换一个新文件，再留一个旧的。通知太旧、记录已经不在时，窗口显示 `Not in the Log Any More`。
 
 ## 什么算太多
 
@@ -22,27 +57,48 @@
 
 ## 确实要杀一大片
 
-```sh
-sudo mass-kill-guard allow
-pkill -f '……'
-```
-
-60 秒内有效，只放行一次，`--for 300` 可以改时长。要管理员密码，所以 agent 不能替自己放行。
+菜单里选 `Allow Next Mass Kill…`，输密码，60 秒内执行那条命令。只放行一次。
 
 拿不准会命中谁，先看：`mass-kill-guard check pkill -f cat -u me -n`。它在匹配词后面发现像选项的东西时会提醒。
 
-## 信号层先观察再打开
+要连着清理很多次，用 `Pause`，可选 15 分钟、30 分钟、1 小时。到点自动恢复，`Resume` 可以提前结束，不用密码。暂停期间不会用掉已经给出的放行。没有「永久关闭」；真要长期停用，就移除扩展。
 
-装好时只有 `pkill`、`killall` 会被拦，其他信号只记录成 `observed`。用几天后看 `mass-kill-guard log`：
+密码每次都要重新输，刚输过也一样，所以 agent 不能替自己放行。密码框由系统弹出，正文写明要放行什么；**不是你自己点出来的，就按取消**。密码框开着时退出 app，框会留在屏幕上，但输对了也没有作用。
 
-- 没有 `observed`，或者都是该拦的：`sudo mass-kill-guard enforce`。
-- 有正常操作：先别打开，看是谁发的，改下面的配置。
+## 设置
 
-打开之后，信号层在拦住之前会先放过几个，最多 4 种程序；`pkill`、`killall` 则一个都不会死。
+菜单里选 `Settings…`。上半部分是守卫的设置，改完点 `Apply…` 并输密码才生效，`Revert` 放弃修改：
 
-## 改数字
+| 设置 | 意思 | 默认 |
+|---|---|---|
+| `Other signals` | `Only record` 只记录，`Stop` 拦下。`pkill`、`killall` 不受它影响，一直会拦 | `Only record` |
+| `Stop at` … `programs` | 几种不同的程序算太多，0 表示不限 | 5 |
+| `Stop at` … `agent sessions` | 几个 agent 会话算太多，0 表示不限 | 2 |
+| `Within` … `seconds` | 同一来源的信号隔多久以内算同一次。写 0 就每个信号单独看，循环 `kill` 基本拦不住 | 1 |
+| `Agents` | 哪些程序算 agent，用逗号隔开 | `agy, claude, codex` |
+| `Never end` | 一个都不许杀的命令，用逗号隔开；一个词里有空格要加引号：`'my program' run` | `herdr server` |
 
-配置在 `/Library/Application Support/MassKillGuard/Configuration.json`，改完立即生效，写错了就用默认值，直到改对为止，`mass-kill-guard status` 会说明哪里不对。`programLimit`、`agentSessionLimit` 写 0 表示关掉那条规则。缺的项也用默认值：
+下半部分只和 app 有关，点了马上生效：
+
+- `Open at login`：登录后自动打开 app。不勾也照样拦。
+- `Remove Extension…`：移除扩展，要输密码。之后什么都不拦、也不记录，设置和日志还在；要装回来，在窗口的引导里点 `Install`。
+
+**信号层先观察再打开。** 用几天后看窗口里 `Recorded` 的记录：没有，或者都是该拦的，就把 `Other signals` 改成 `Stop`；里面有正常操作就先别打开，看是谁发的，再改上面的数字。打开之后，信号层在拦住之前会先放过几个，最多 4 种程序；`pkill`、`killall` 则一个都不会死。
+
+## 界面坏了时用命令行
+
+命令行不经过 app，直接读写守卫的文件，两边看到的是同一份事实：
+
+```sh
+mass-kill-guard status             # 在不在运行、暂停到几点、配置有没有写错
+mass-kill-guard log --json         # 每次记录的全部细节
+sudo mass-kill-guard allow         # 放行一次，--for 300 可以改时长
+sudo mass-kill-guard pause         # 暂停 15 分钟，--for 最长 3600 秒
+sudo mass-kill-guard resume
+sudo mass-kill-guard enforce       # 其他信号也拦；observe 改回只记录
+```
+
+也可以直接改 `/Library/Application Support/MassKillGuard/Configuration.json`，保存后立即生效。写错了就用默认值，直到改对为止；这期间设置窗口不让改，免得盖掉你的内容。缺的项用默认值：
 
 ```json
 {
@@ -57,8 +113,16 @@ pkill -f '……'
 }
 ```
 
+## 卸载
+
+登录在屏幕前，在仓库里运行 `./install.sh --uninstall`。系统会弹密码框，输对之后扩展停用，再删掉 app、命令行、登录项、设置和日志；日志想留着就先把 `/Library/Logs/MassKillGuard` 复制走。
+
+- 按了取消：什么都没删，守卫照常工作。
+- 提示要重启：什么都还没删。重启后再运行一次，这次不用密码。
+- **不要用 `rm` 直接删 app**：扩展会继续运行，而能移除它的只有 app。已经删了，就先运行 `./install.sh` 装回来，再卸载。
+
 ## 它拦不住什么
 
 - 只杀错一个进程。
 - 故意绕过的：每隔一秒多杀一个，或者分散到许多不相干的来源。
-- 服务没在运行、卡住或算不出来的时候，一律放行。算不出来的会记进系统日志：`log show --last 1d --predicate 'subsystem == "local.mass-kill-guard"'`。`mass-kill-guard status` 看它在不在。
+- 扩展没在运行、卡住或算不出来的时候，一律放行。算不出来的会记进系统日志：`/usr/bin/log show --last 1d --predicate 'subsystem == "local.mass-kill-guard"'`。
