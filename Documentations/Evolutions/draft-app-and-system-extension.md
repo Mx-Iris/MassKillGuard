@@ -111,6 +111,12 @@
 | `LaunchGuard.decide`、`SignalGuard.decide` | 修改 | 判定超标之后先看暂停，再看放行 | 暂停期间不消耗放行 | 2 |
 | `Sources/MassKillGuardEngine/GuardServiceHost.swift` · `GuardServiceHost` | 新增 | 监听、答复、向连着的 app 推送事件与状态 | 扩展对外的唯一入口 | 3 |
 | `Sources/MassKillGuardEngine/AuthorizationGate.swift` · `AuthorizationGate` | 新增 | 登记自定义权限项；核验凭据 | 写操作要管理员密码 | 3 |
+| `Sources/MassKillGuardEngine/GuardRequestHandler.swift` · `GuardRequestHandler` | 新增 | 处理一个连接发来的请求：先看设置合不合法，再核验密码，最后写入 | 请求与推送分开，各自好懂 | 3 |
+| `Sources/MassKillGuardEngine/StatusMonitor.swift` · `StatusMonitor` | 新增 | 有 app 连着时发现状态变化：设置、暂停、放行 | 命令行直接写文件，不会告诉谁 | 3 |
+| `Sources/MassKillGuardEngine/FileWatcher.swift` · `FileWatcher` | 新增 | 文件变了、目录里多了少了文件时通知 | `StatusMonitor` 靠它，不用轮询 | 3 |
+| `Sources/MassKillGuardEngine/SettingsChange.swift` · `SettingsChange` | 新增 | 把设置的变化写成密码框里的几句话 | app 说的不能信，用户要看得到改了什么 | 3 |
+| `Sources/MassKillGuardEngine/StoredPeriod.swift` · `StoredPeriod` | 新增 | 从何时到何时有效，暂停与放行共用 | 只记结束的话，时钟往回拨会让过期的又生效 | 2 |
+| `Sources/MassKillGuardEngine/` · `GuardState`、`ConsoleUser`、`FileWriting` | 移动 | 从原来的文件拆出来单放：守卫在不在运行、谁在屏幕前、写 root 才能改的文件 | 几处都要用 | 1–4 |
 | `GuardContext.report` | 修改 | 先交给 `GuardServiceHost`，没人答再走 `UserNotifier` | 通知不能丢 | 3 |
 | `Sources/mass-kill-guard/ControlCommands.swift` · `PauseCommand`、`ResumeCommand` | 新增 | `pause --for <秒>`、`resume`；`status` 显示暂停到几点 | 界面坏了也有退路 | 2 |
 | `Sources/mass-kill-guard/Daemon.swift` · `Daemon` | 修改 | 改调 `GuardEngine`；扩展在运行时拒绝 | 不能两边同时拦 | 1、4 |
