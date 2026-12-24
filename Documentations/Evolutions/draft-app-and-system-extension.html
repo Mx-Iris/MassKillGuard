@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - 图形界面与系统扩展</title>
+<style id="proposal-page-style">
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
+   previews run sandboxed and read only the previewed file, so each page carries a copy in
+   <style id="proposal-page-style">, written by sync_proposal_styles.py (evolution skill).
+   Edit ProposalPage.css, then run the script; never edit the copy inside a page.
+   Page-specific rules go in a separate <style> block in the page, never here. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Hierarchy trees: nested ul/li drawn with connector lines; never a text tree in a pre */
+.tree { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 10px 14px; margin: 12px 0;
+  font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree li { position: relative; margin: 0; padding: 3px 0; }
+.tree li li { padding-left: 24px; }
+.tree li li::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px solid var(--kept); }
+.tree li li:last-child::before { bottom: auto; height: 15px; }
+.tree li li::after { content: ""; position: absolute; left: 8px; top: 15px; width: 12px; border-top: 1px solid var(--kept); }
+.tree .node { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 6px; border: 1.2px solid var(--kept); background: var(--kept-fill); }
+.tree .node-added { border: 1.5px solid var(--added); background: var(--added-fill); }
+.tree .node-changed { border: 1.5px solid var(--changed); background: var(--changed-fill); }
+.tree .node-removed { border: 1.5px dashed var(--removed); background: var(--removed-fill); text-decoration: line-through; }
+.tree .node-moved { border: 1.5px solid var(--moved); background: var(--moved-fill); }
+.tree .type { color: var(--secondary); }
+.tree .note { margin-left: 10px; font-size: 11.5px; color: var(--secondary); overflow-wrap: anywhere; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> 图形界面与系统扩展</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-24</dd></div>
+    <div><dt>项目类型</dt><dd>app</dd></div>
+    <div><dt>原文</dt><dd><code>draft-app-and-system-extension.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#decide">要你定</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#interface">界面原型图</a></li>
+    <li><a href="#approach">提议方案</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#motivation">动机与调研</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#follow-ups">后续项</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p>把 MassKillGuard 做成一个 app：菜单栏图标看状态、放行一次、限时暂停；窗口里看每次拦截的详情、改设置。拦截改由系统扩展来做，用户在系统设置里允许一次，之后由系统负责开机启动和崩溃恢复。放行、暂停、改设置都要输密码，agent 做不到。命令行保留。先只给用户自己的两台 Mac 用，两台都关了 SIP（系统完整性保护），临时签名就够。</p>
+</section>
+
+<section id="decide">
+  <h2>要你定</h2>
+  <div class="callout">
+    <p class="callout-title">已批准，正在实现</p>
+    <ol>
+      <li>界面形式、限时暂停、「放行一次」的含义已经按你的选择写进来。</li>
+      <li>实现过程中有几处要你在虚拟机里亲手点：第一次允许扩展、输密码、看通知按钮。</li>
+    </ol>
+  </div>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+    <li><i class="swatch swatch-removed"></i>删除</li>
+    <li><i class="swatch swatch-kept"></i>不变</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 470" role="img" aria-label="Modules and their dependencies">
+    <rect class="box-added" x="10" y="10" width="300" height="48" rx="6"/><text x="22" y="30">MassKillGuard/</text><text class="caption" x="22" y="47">app shell, menu bar only</text>
+    <rect class="box-added" x="350" y="10" width="300" height="48" rx="6"/><text x="362" y="30">MassKillGuardExtension/</text><text class="caption" x="362" y="47">system extension, runs as root</text>
+    <rect class="box-changed" x="690" y="10" width="300" height="48" rx="6"/><text x="702" y="30">install.sh</text><text class="caption" x="702" y="47">builds, signs ad hoc, installs, migrates</text>
+
+    <rect class="group" x="10" y="100" width="980" height="300" rx="10"/>
+    <text class="group-label" x="640" y="121">MassKillGuardPackage/ (was the root)</text>
+    <rect class="box-added" x="30" y="136" width="260" height="48" rx="6"/><text x="42" y="156">MassKillGuardApp, …UI</text><text class="caption" x="42" y="173">re-exports for the shell</text>
+    <rect class="box-added" x="30" y="222" width="260" height="48" rx="6"/><text x="42" y="242">MassKillGuardAppCore</text><text class="caption" x="42" y="259">view models, no AppKit</text>
+    <rect class="box-added" x="370" y="136" width="260" height="66" rx="6"/><text x="382" y="156">MassKillGuardEngine</text><text class="caption" x="382" y="173">both guards, log, pass, pause,</text><text class="caption" x="382" y="189">service, password check</text>
+    <rect class="box-changed" x="710" y="136" width="260" height="48" rx="6"/><text x="722" y="156">mass-kill-guard</text><text class="caption" x="722" y="173">command line, + pause, resume</text>
+    <rect class="box-changed" x="710" y="222" width="260" height="48" rx="6"/><text x="722" y="242">mass-kill-guard-checks</text><text class="caption" x="722" y="259">+ --installed</text>
+    <rect class="box-added" x="200" y="318" width="260" height="58" rx="6"/><text x="212" y="340">MassKillGuardInterface</text><text class="caption" x="212" y="358">events, settings, messages</text>
+    <rect class="box-kept" x="560" y="318" width="260" height="58" rx="6"/><text x="572" y="340">MassKillGuardCore</text><text class="caption" x="572" y="358">whom would it end, is it too much</text>
+
+    <path class="arrow" d="M 160 58 L 160 136"/>
+    <path class="arrow" d="M 500 58 L 500 136"/>
+    <path class="arrow" d="M 160 184 L 160 222"/>
+    <path class="arrow" d="M 710 160 L 630 160"/>
+    <path class="arrow" d="M 160 270 L 270 318"/>
+    <path class="arrow" d="M 460 202 L 380 318"/>
+    <path class="arrow" d="M 460 347 L 560 347"/>
+    <path class="arrow arrow-weak" d="M 840 270 L 760 318"/>
+
+    <rect class="box-removed" x="690" y="416" width="300" height="34" rx="6"/><text class="strike" x="702" y="438">local.mass-kill-guard.plist</text>
+  </svg>
+  </div>
+  <p class="figure-caption">改了什么：拦截逻辑从命令行里拆成 Engine 库，扩展和命令行都用它；app 只认识 Interface 里的消息。</p>
+
+  <div class="figure">
+  <svg viewBox="0 0 1000 520" role="img" aria-label="One stopped kill, then allowed from the notification">
+    <rect class="group" x="10" y="10" width="210" height="500" rx="10"/><text class="group-label" x="22" y="31">any process</text>
+    <rect class="group" x="270" y="10" width="400" height="500" rx="10"/><text class="group-label" x="282" y="31">system extension (root)</text>
+    <rect class="group" x="720" y="10" width="270" height="500" rx="10"/><text class="group-label" x="732" y="31">app (user)</text>
+
+    <rect class="box-kept" x="25" y="50" width="180" height="44" rx="6"/><text x="37" y="68">pkill -f cat …</text><text class="caption" x="37" y="85">via Endpoint Security</text>
+    <rect class="box-changed" x="290" y="50" width="170" height="44" rx="6"/><text x="302" y="68">LaunchGuard</text><text class="caption" x="302" y="85">Pause? Pass? neither</text>
+    <rect class="box-kept" x="500" y="50" width="155" height="44" rx="6"/><text x="512" y="68">evaluate worker</text><text class="caption" x="512" y="85">as nobody</text>
+    <path class="arrow" d="M 205 66 L 290 66"/>
+    <path class="arrow" d="M 460 72 L 500 72"/>
+    <rect class="box-kept" x="25" y="122" width="180" height="34" rx="6"/><text x="37" y="144">Killed: 9</text>
+    <path class="arrow" d="M 330 94 L 330 139 L 205 139"/><text class="caption" x="222" y="132">deny</text>
+
+    <rect class="box-added" x="370" y="176" width="230" height="44" rx="6"/><text x="382" y="194">GuardServiceHost</text><text class="caption" x="382" y="211">after EventLog.append</text>
+    <path class="arrow" d="M 430 94 L 460 176"/>
+    <rect class="box-added" x="735" y="176" width="240" height="44" rx="6"/><text x="747" y="194">NotificationController</text><text class="caption" x="747" y="211">posts it, answers true</text>
+    <path class="arrow" d="M 600 198 L 735 198"/><text class="caption" x="612" y="190">eventDidOccur</text>
+    <rect class="box-kept" x="290" y="256" width="230" height="44" rx="6"/><text x="302" y="274">UserNotifier</text><text class="caption" x="302" y="291">osascript, if no answer in 2 s</text>
+    <path class="arrow arrow-weak" d="M 440 220 L 420 256"/>
+
+    <rect class="box-added" x="735" y="318" width="240" height="44" rx="6"/><text x="747" y="336">AuthorizationRequester</text><text class="caption" x="747" y="353">"Allow Next Time…"</text>
+    <path class="arrow" d="M 855 220 L 855 318"/>
+    <rect class="box-added" x="370" y="318" width="230" height="44" rx="6"/><text x="382" y="336">AuthorizationGate</text><text class="caption" x="382" y="353">system password dialog</text>
+    <path class="arrow" d="M 735 340 L 600 340"/><text class="caption" x="612" y="332">allowNextKill</text>
+    <rect class="box-kept" x="370" y="394" width="230" height="34" rx="6"/><text x="382" y="416">Pass.grant (60 s)</text>
+    <path class="arrow" d="M 485 362 L 485 394"/>
+    <rect class="box-added" x="735" y="394" width="240" height="34" rx="6"/><text x="747" y="416">StatusItemController</text>
+    <path class="arrow" d="M 600 411 L 735 411"/><text class="caption" x="608" y="403">statusDidChange</text>
+
+    <rect class="box-kept" x="25" y="456" width="180" height="34" rx="6"/><text x="37" y="478">pkill again: runs</text>
+    <path class="arrow" d="M 370 420 L 205 468"/><text class="caption" x="282" y="462">Pass used</text>
+  </svg>
+  </div>
+  <p class="figure-caption">拦下一次、再从通知里放行。密码由扩展请系统来问，app 说「已经验证过」不算数。</p>
+
+  <h3>谁能写什么</h3>
+  <p>文件都只有 root 能写、人人可读。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件</th><th>扩展</th><th><code>sudo mass-kill-guard</code></th><th>app</th></tr></thead>
+    <tbody>
+      <tr><td><code>Configuration.json</code></td><td>读、写</td><td>读、写</td><td>请扩展来改</td></tr>
+      <tr><td><code>pass</code>、<code>pause</code>（新增）</td><td>读、写</td><td>写</td><td>请扩展来写</td></tr>
+      <tr><td><code>events.jsonl</code></td><td>写</td><td>读</td><td>读</td></tr>
+      <tr><td><code>state.json</code></td><td>写</td><td>读</td><td>—</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="interface">
+  <h2>界面原型图</h2>
+  <p>全部是新增的界面。界面文字用英文，与用户别的 app 一样。</p>
+
+  <h3>菜单栏菜单</h3>
+  <div class="figure">
+  <svg viewBox="0 0 1000 400" role="img" aria-label="Menu bar menu in three states">
+    <rect class="group" x="10" y="10" width="420" height="380" rx="10"/><text class="group-label" x="22" y="31">running : NSMenu</text>
+    <text x="30" y="62">Protecting this Mac</text><text class="caption" x="30" y="80">Signals: only recorded</text>
+    <path class="arrow-weak" d="M 25 94 L 415 94" stroke="currentColor" opacity="0.3" fill="none"/>
+    <rect class="box-added" x="25" y="104" width="390" height="40" rx="6"/><text x="37" y="121">pkill -f cat -u me</text><text class="caption" x="37" y="137">2 min ago · ×5 · showEvent(_:)</text>
+    <rect class="box-added" x="25" y="156" width="390" height="40" rx="6"/><text x="37" y="173">Allow Next Mass Kill…</text><text class="caption" x="37" y="189">allowNextKill(_:) · asks for the password</text>
+    <rect class="box-added" x="25" y="202" width="390" height="40" rx="6"/><text x="37" y="219">Pause ▸ 15 Minutes… / 30 Minutes… / 1 Hour…</text><text class="caption" x="37" y="235">pause(_:) · asks for the password</text>
+    <rect class="box-added" x="25" y="254" width="390" height="34" rx="6"/><text x="37" y="276">Show Events</text>
+    <rect class="box-added" x="25" y="294" width="390" height="34" rx="6"/><text x="37" y="316">Settings…</text>
+    <rect class="box-added" x="25" y="334" width="390" height="40" rx="6"/><text x="37" y="351">Quit MassKillGuard</text><text class="caption" x="37" y="367">protection continues</text>
+    <rect class="group" x="460" y="10" width="250" height="180" rx="10"/><text class="group-label" x="472" y="31">paused</text>
+    <text x="480" y="62">Paused until 15:30</text>
+    <rect class="box-added" x="475" y="78" width="220" height="40" rx="6"/><text x="487" y="95">Resume</text><text class="caption" x="487" y="111">resume(_:) · no password</text>
+    <text class="caption" x="480" y="146">replaces Pause</text>
+    <rect class="group" x="740" y="10" width="250" height="180" rx="10"/><text class="group-label" x="752" y="31">not running</text>
+    <text x="760" y="62">Not running</text>
+    <rect class="box-added" x="755" y="78" width="220" height="40" rx="6"/><text x="767" y="95">Set Up…</text><text class="caption" x="767" y="111">showEvents(_:)</text>
+    <text class="caption" x="760" y="146">replaces Allow and Pause</text>
+    <text class="caption" x="475" y="230">StatusItemController owns the NSStatusItem and reads GuardModel.</text>
+    <text class="caption" x="475" y="250">Four icons: protecting, only recording signals, paused, not running.</text>
+  </svg>
+  </div>
+
+  <h3>记录窗口</h3>
+  <div class="figure">
+  <svg viewBox="0 0 1000 420" role="img" aria-label="Events window">
+    <rect class="group" x="10" y="10" width="980" height="400" rx="10"/><text class="group-label" x="22" y="31">MainWindowController : NSWindowController</text>
+    <rect class="box-added" x="25" y="42" width="950" height="40" rx="6"/><text x="37" y="59">All | Stopped | Recorded | Let go</text><text class="caption" x="37" y="75">outcomeFilter : NSSegmentedControl in NSToolbar · changeFilter(_:)</text>
+    <rect class="box-added" x="25" y="92" width="340" height="304" rx="6"/><text x="37" y="112">EventListViewController</text><text class="caption" x="37" y="128">NSTableView · NSTableViewDiffableDataSource</text>
+    <rect class="box-added" x="40" y="140" width="310" height="60" rx="6"/><text x="52" y="160">● pkill -f cat -u me</text><text class="caption" x="52" y="177">260 processes · 41 programs</text><text class="caption" x="52" y="192">14:02 · EventCellView</text>
+    <rect class="box-added" x="40" y="208" width="310" height="60" rx="6"/><text x="52" y="228">○ for p in $(pgrep …</text><text class="caption" x="52" y="245">7 processes · 6 programs</text><text class="caption" x="52" y="260">13:47</text>
+    <text class="caption" x="40" y="380">empty: "Nothing was stopped yet"</text>
+    <rect class="box-added" x="380" y="92" width="595" height="304" rx="6"/><text x="392" y="112">EventDetailViewController</text>
+    <rect class="box-added" x="395" y="124" width="565" height="58" rx="6"/><text x="407" y="144">pkill -f cat -u me -n</text><text x="407" y="164">Would have ended 260 processes of 41 programs</text><text class="caption" x="407" y="177">commandLabel, reasonLabel</text>
+    <rect class="box-added" x="395" y="192" width="565" height="96" rx="6"/><text x="407" y="212">Xcode</text><text x="920" y="212">12</text><text x="407" y="234">claude</text><text x="920" y="234">9</text><text class="caption" x="407" y="276">programsTableView : NSTableView</text>
+    <rect class="box-added" x="395" y="298" width="565" height="84" rx="6"/><text x="407" y="318">Started by   zsh ← claude ← herdr</text><text x="407" y="340">Where   herdr pane w2A:p1, ~/Project</text><text class="caption" x="407" y="370">sourceGridView : NSGridView</text>
+  </svg>
+  </div>
+
+  <h3>同一个窗口，扩展没在运行</h3>
+  <div class="figure">
+  <svg viewBox="0 0 1000 210" role="img" aria-label="Setup in the same window">
+    <rect class="group" x="10" y="10" width="980" height="190" rx="10"/><text class="group-label" x="22" y="31">SetupViewController : NSViewController</text>
+    <text x="30" y="60">MassKillGuard is not protecting this Mac</text>
+    <rect class="box-added" x="25" y="74" width="950" height="34" rx="6"/><text x="37" y="96">1 ✓ Install the extension</text>
+    <rect class="box-added" x="25" y="114" width="950" height="34" rx="6"/><text x="37" y="136">2 … Allow it in System Settings</text><text x="730" y="136">[Open System Settings]</text>
+    <rect class="box-added" x="25" y="154" width="950" height="34" rx="6"/><text x="37" y="176">3 ○ Allow notifications (optional)</text><text x="730" y="176">[Allow…]</text>
+  </svg>
+  </div>
+
+  <h3>设置窗口</h3>
+  <div class="figure figure-narrow">
+  <svg viewBox="0 0 640 400" role="img" aria-label="Settings window">
+    <rect class="group" x="10" y="10" width="620" height="380" rx="10"/><text class="group-label" x="22" y="31">SettingsViewController : NSViewController</text>
+    <text x="30" y="66">Other signals:</text><rect class="box-added" x="190" y="46" width="200" height="30" rx="6"/><text x="202" y="66">Only record ▾</text>
+    <text x="30" y="104">Stop at:</text><rect class="box-added" x="190" y="84" width="60" height="30" rx="6"/><text x="202" y="104">5</text><text x="262" y="104">programs</text>
+    <rect class="box-added" x="370" y="84" width="60" height="30" rx="6"/><text x="382" y="104">2</text><text x="442" y="104">agent sessions</text>
+    <text x="30" y="142">Within:</text><rect class="box-added" x="190" y="122" width="60" height="30" rx="6"/><text x="202" y="142">1</text><text x="262" y="142">seconds</text>
+    <text x="30" y="180">Agents:</text><rect class="box-added" x="190" y="160" width="420" height="30" rx="6"/><text x="202" y="180">claude, codex, agy</text>
+    <text x="30" y="218">Never end:</text><rect class="box-added" x="190" y="198" width="420" height="30" rx="6"/><text x="202" y="218">herdr server</text>
+    <text x="190" y="258">☑ Open at login</text>
+    <rect class="box-added" x="30" y="290" width="190" height="40" rx="6"/><text x="42" y="307">Remove Extension…</text><text class="caption" x="42" y="323">removeExtension(_:)</text>
+    <rect class="box-added" x="390" y="290" width="100" height="40" rx="6"/><text x="402" y="315">Revert</text>
+    <rect class="box-added" x="500" y="290" width="110" height="40" rx="6"/><text x="512" y="307">Apply…</text><text class="caption" x="512" y="323">apply(_:)</text>
+    <text class="caption" x="30" y="364">Apply and Remove ask for the password.</text>
+  </svg>
+  </div>
+
+  <h3>层级树</h3>
+  <div class="tree">
+  <ul>
+    <li><span class="node node-added">StatusItemController</span><span class="note">owns NSStatusItem, NSMenu; reads GuardModel</span></li>
+    <li><span class="node node-added">MainWindowController <span class="type">: NSWindowController</span></span>
+      <ul>
+        <li><span class="node node-added">NSToolbar</span>
+          <ul><li><span class="node node-added">outcomeFilter <span class="type">: NSSegmentedControl</span></span><span class="note">action: changeFilter(_:)</span></li></ul>
+        </li>
+        <li><span class="node node-added">MainSplitViewController <span class="type">: NSSplitViewController</span></span><span class="note">while the extension runs</span>
+          <ul>
+            <li><span class="node node-added">EventListViewController <span class="type">: NSViewController</span></span>
+              <ul>
+                <li><span class="node node-added">NSTableView</span><span class="note">NSTableViewDiffableDataSource, delegate: EventListViewController</span>
+                  <ul><li><span class="node node-added">EventCellView <span class="type">: NSTableCellView</span></span><span class="note">value: LoggedEvent</span></li></ul>
+                </li>
+              </ul>
+            </li>
+            <li><span class="node node-added">EventDetailViewController <span class="type">: NSViewController</span></span><span class="note">value: EventListModel.selectedEvent</span>
+              <ul>
+                <li><span class="node node-added">commandLabel, reasonLabel <span class="type">: NSTextField</span></span></li>
+                <li><span class="node node-added">programsTableView <span class="type">: NSTableView</span></span><span class="note">dataSource, delegate: EventDetailViewController</span></li>
+                <li><span class="node node-added">sourceGridView <span class="type">: NSGridView</span></span></li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+        <li><span class="node node-added">SetupViewController <span class="type">: NSViewController</span></span><span class="note">otherwise; value: SetupModel.steps</span>
+          <ul>
+            <li><span class="node node-added">openSettingsButton <span class="type">: NSButton</span></span><span class="note">action: openSystemSettings(_:)</span></li>
+            <li><span class="node node-added">allowNotificationsButton <span class="type">: NSButton</span></span><span class="note">action: requestNotifications(_:)</span></li>
+          </ul>
+        </li>
+      </ul>
+    </li>
+    <li><span class="node node-added">SettingsWindowController <span class="type">: NSWindowController</span></span>
+      <ul>
+        <li><span class="node node-added">SettingsViewController <span class="type">: NSViewController</span></span><span class="note">value: SettingsModel.draft</span>
+          <ul>
+            <li><span class="node node-added">applyButton <span class="type">: NSButton</span></span><span class="note">action: apply(_:), asks for the password</span></li>
+            <li><span class="node node-added">removeButton <span class="type">: NSButton</span></span><span class="note">action: removeExtension(_:), asks for the password</span></li>
+          </ul>
+        </li>
+      </ul>
+    </li>
+  </ul>
+  </div>
+</section>
+
+<section id="approach">
+  <h2>提议方案</h2>
+  <p><strong>系统扩展</strong>是唯一做拦截的地方，做现在后台服务做的全部事。拦截规则、兜底放行、信号层默认只记录，都不变。配置、日志、放行文件的位置和格式也不变，第一版留下的能直接接着用。</p>
+  <p><strong>app</strong> 常驻菜单栏，不占 Dock。它只负责看和请求，被杀掉不影响拦截：</p>
+  <ul>
+    <li>菜单栏图标分四种状态：保护中、信号层只记录、已暂停、没在运行。</li>
+    <li>菜单：状态、最近 5 次、放行一次、暂停 15 分钟 / 30 分钟 / 1 小时、恢复、打开窗口、设置、退出。</li>
+    <li>窗口左边是记录，右边是详情：完整命令、为什么拦、会结束哪些程序各几个、谁发起的、在哪个 herdr 窗格和目录。扩展没在运行时，窗口改成显示引导：激活 → 去系统设置允许 → 允许通知，每一项显示真实状态。</li>
+    <li>设置：信号层只记录还是拦、两个上限、时间窗、agent 程序名、受保护的命令、登录时启动。</li>
+    <li>通知由 app 发，带「Allow Next Time…」和「Show」两个按钮。前者只打开密码框，点它本身不放行。</li>
+  </ul>
+  <p><strong>放行一次</strong>与命令行的含义相同：60 秒内的下一次大批量杀进程。<strong>限时暂停</strong>是一段时间内超标的也不拦、只记录，最长 1 小时，到点自动恢复；没有「永久关闭」，要长期停用就去系统设置关扩展。暂停期间不消耗「放行一次」。</p>
+  <p><strong>密码</strong>由扩展来核验，不相信 app 说「已经验证过」：app 把一份授权凭据交给扩展，扩展请系统弹出管理员密码框，通过了才写文件。每次都要重新输，不沿用刚才输过的。看状态、看记录、提前结束暂停不要密码。扩展不靠签名认对方，因为临时签名没有稳定的身份，每次编译都变。</p>
+  <p><strong>通知不能丢</strong>：扩展先把事件交给连着的 app，2 秒内没有 app 答「已经通知」，就照第一版的办法用 <code>osascript</code> 发。</p>
+  <p><strong>命令行</strong>保留全部子命令，再加 <code>pause</code> 与 <code>resume</code>，仍装在只有 root 能写的目录，不放进 app 包（<code>/Applications</code> 对管理员组可写，用 <code>sudo</code> 运行那里的程序等于把 root 交出去）。它照旧直接读写文件，和 app 看到的是同一份事实。隐藏的 <code>daemon</code> 子命令留给虚拟机检查用，检测到扩展在运行就拒绝启动：两边同时拦，一次放行会不够用。</p>
+  <p><strong>安装</strong>：<code>install.sh</code> 编译、临时签名、装到 <code>/Applications</code>（归 root 所有）、停掉并删除第一版的后台服务、打开 app。app 发现包里的扩展比正在运行的新，就请系统替换。版本号取编译时刻，保证每次都更大。<strong>卸载</strong>：<code>install.sh --uninstall</code> 先让 app 弹密码框停用扩展，确认停掉了再删文件；停不掉就什么都不删。</p>
+  <p><strong>以后换正式签名</strong>：bundle identifier 现在就用正式的。拿到 Apple 的权限后，只换证书、描述文件，再给扩展加一条「对方必须是同一 Team ID」的检查。</p>
+  <h3>非目标</h3>
+  <ul>
+    <li>不向 Apple 申请权限、不公证、不发布：先自己用。</li>
+    <li>不改拦截规则与默认数字：0001 已定，用户试过没有问题。</li>
+    <li>不在界面里试算一条命令会杀掉谁：命令行 <code>check</code> 够用。</li>
+    <li>不支持没关 SIP 的机器：没有权限时系统不让扩展运行。</li>
+    <li>不做自动更新：两台都从仓库编译安装。</li>
+    <li>不做中文界面：和用户别的 app 一样只有英文。</li>
+  </ul>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <p>所有测试只在虚拟机里跑；编译放在没有人用的那台 Mac 上。会真的成片杀进程的检查只用 26.6.2 那台。界面的截图用 app 的调试参数把窗口画成图片（从 ssh 截不了虚拟机的屏幕）；玻璃效果和点击这类图片里看不出来的，写「要你看」。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>步骤</th><th>依赖</th><th>行为</th><th>验收</th></tr></thead>
+    <tbody>
+      <tr><td><strong>1. 拆包，行为不变</strong><br>移动现有的包，拆出 <code>Interface</code>、<code>Engine</code>、<code>GuardEngine</code></td><td class="numeric">无</td><td><code>daemon</code> 照旧拦 <code>pkill</code>；子进程照旧比对正则；命令行输出一个字不变</td><td><code>run-virtual-machine-checks.zsh</code> 在 26.6.2 上加 <code>--allow-dangerous</code> 跑 → 退出码 0，26 项真实检查与 63 项单元测试全过</td></tr>
+      <tr><td><strong>2. 限时暂停</strong><br><code>Pause</code>、两层的判断顺序、<code>pause</code> / <code>resume</code></td><td class="numeric">1</td><td>暂停中的 <code>pkill</code> 会执行并记成 <code>paused</code>；到点后自动恢复拦截；超过 1 小时的参数被拒绝；暂停期间不消耗放行；重启守卫后暂停仍有效；不是 root 不能暂停</td><td><code>run-virtual-machine-checks.zsh --only pause</code> → 退出码 0，其中一项等暂停过期后再杀、被拦</td></tr>
+      <tr><td><strong>3. 对外服务与密码</strong><br><code>GuardServiceProtocol</code>、<code>GuardServiceHost</code>、<code>AuthorizationGate</code>、<code>GuardContext.report</code></td><td class="numeric">2</td><td>没有凭据、凭据是乱写的、取消密码框时放行都失败；写入时设置不合法就不写；没有 app 答复时 2 秒后改用 <code>osascript</code>；app 断开后不再等它；有人先放了宽松的同名权限项会被改回来</td><td>单元测试（匿名监听、替换掉密码核验）加真实检查：普通用户不带凭据请求放行 → 报错，<code>pass</code> 文件没有出现</td></tr>
+      <tr><td><strong>4. 系统扩展与安装</strong><br><code>xcodeproj</code>、扩展、<code>ExtensionActivator</code>、<code>install.sh</code>、检查的 <code>--installed</code></td><td class="numeric">3</td><td>装好并允许后 <code>pkill</code> 被拦；再装一次直接替换、不用重新允许；<code>kill -KILL</code> 扩展后自己回来；重启后自己起来、设置还在；扩展在运行时 <code>daemon</code> 拒绝启动；旧的后台服务被停掉并删除，设置与日志还在</td><td><code>check-installation.zsh vm@… --restart</code> 在 26.6.2 上跑 → 退出码 0（第一次要你在虚拟机里点允许）</td></tr>
+      <tr><td><strong>C1. 检查点：扩展和第一版拦得一样</strong></td><td class="numeric">4</td><td>—</td><td>26.6.2 上 <code>mass-kill-guard-checks --installed</code> 加危险检查 → 退出码 0，包括重演事故（本会结束 52 个进程，一个都不死）与恶意正则</td></tr>
+      <tr><td><strong>5. 菜单栏与引导</strong><br><code>AppCore</code>、<code>StatusItemController</code>、<code>MainWindowController</code>、<code>SetupViewController</code></td><td class="numeric">4</td><td>四种状态各有图标；扩展停掉后 5 秒内变成「没在运行」，回来后自动连上；引导的每一项随真实状态变化；退出 app 后照样拦</td><td><code>GuardModel</code>、<code>SetupModel</code> 的单元测试；四种状态的窗口与菜单截图；退出 app 后 <code>pkill</code> 仍被拦</td></tr>
+      <tr><td><strong>6. 记录窗口</strong><br><code>EventListModel</code>、列表与详情</td><td class="numeric">5</td><td>新事件不用刷新就出现在最上面；筛选只留选中的结果；详情列出每种程序几个；没有记录时显示空状态；日志有 10 MB 时窗口仍能打开</td><td>单元测试；用真实日志画出的截图；虚拟机里拦一次，窗口里出现它</td></tr>
+      <tr><td><strong>7. 放行、暂停、设置</strong><br><code>AuthorizationRequester</code>、<code>SettingsModel</code>、设置窗口</td><td class="numeric">5</td><td>输对密码才放行；取消时什么都没变、也不报错；同一分钟里第二次仍要输；不合法的数字不能应用；写坏的配置文件显示原因，不会被覆盖</td><td>单元测试；设置窗口截图；要你看：输一次密码放行，再 <code>pkill -f dummy-</code></td></tr>
+      <tr><td><strong>8. 通知</strong><br><code>NotificationController</code></td><td class="numeric">6、7</td><td>拦下时由 app 发一条，<code>osascript</code> 不再发；app 没开时由 <code>osascript</code> 发；同一来源 10 秒内一条；「Show」打开那一次的详情；「Allow Next Time…」弹出密码框</td><td>系统日志里通知来自 <code>com.JH.MassKillGuard</code>，退出 app 再拦一次来自「脚本编辑器」；要你看：两个按钮</td></tr>
+      <tr><td><strong>9. 卸载与文档</strong><br><code>install.sh --uninstall</code>、删 <code>local.mass-kill-guard.plist</code>、README、使用指南、实现说明</td><td class="numeric">4、7</td><td>卸载先弹密码框，停用后什么都不留；取消密码框时什么都没删</td><td>26.6.2 上卸载 → <code>systemextensionsctl list</code> 没有启用中的扩展，<code>check-installation.zsh</code> 的「nothing is left」通过（要你输一次密码）</td></tr>
+      <tr><td><strong>C2. 检查点：从零装到日常使用</strong></td><td class="numeric">5–9</td><td>—</td><td>要你看：在 27.2 虚拟机里从 <code>install.sh</code> 开始，照引导装好，拦一次、从通知放行一次、暂停再恢复、改一次设置</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <p>现有的 <code>Package.swift</code>、<code>Package.resolved</code>、<code>Sources/</code>、<code>Tests/</code> 整体移进 <code>MassKillGuardPackage/</code>，与用户别的 app 布局一致；下表的路径都是移动之后的。</p>
+  <details>
+    <summary>逐个文件：31 行</summary>
+    <div class="details-body">
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+      <tbody>
+        <tr><td><code>MassKillGuardPackage/</code></td><td><span class="tag tag-moved">移动</span></td><td>现有的包整体移进来</td><td>工程文件和包放在同一层，Xcode 会混淆</td><td class="numeric">1</td></tr>
+        <tr><td><code>MassKillGuardPackage/Package.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>新增 <code>MassKillGuardInterface</code>、<code>MassKillGuardEngine</code>、<code>MassKillGuardAppCore</code>、<code>MassKillGuardUI</code>、<code>MassKillGuardApp</code>；加 UIFoundation、AppKitPlus、swift-navigation、SnapKit</td><td>扩展、app、命令行要共用代码</td><td class="numeric">1、5</td></tr>
+        <tr><td><code>Sources/MassKillGuardInterface/LoggedEvent.swift</code></td><td><span class="tag tag-moved">移动</span></td><td>从 <code>EventLog.swift</code> 拆出；<code>Outcome</code> 加 <code>paused</code></td><td>app 也要读</td><td class="numeric">1、2</td></tr>
+        <tr><td><code>Sources/MassKillGuardInterface/GuardConfiguration.swift</code> · <code>GuardConfiguration</code></td><td><span class="tag tag-moved">移动</span></td><td>只移数据，<code>ConfigurationStore</code> 去 Engine</td><td>同上</td><td class="numeric">1</td></tr>
+        <tr><td><code>Sources/MassKillGuardInterface/GuardPaths.swift</code> · <code>EventLogReader</code></td><td><span class="tag tag-moved">移动</span> <span class="tag tag-added">新增</span></td><td>路径加 <code>pause</code>；读日志的部分从 <code>EventLog</code> 拆出</td><td>app 直接读日志文件，它本来就人人可读</td><td class="numeric">1、2</td></tr>
+        <tr><td><code>Sources/MassKillGuardInterface/GuardService.swift</code> · <code>GuardServiceProtocol</code>、<code>GuardObserverProtocol</code>、<code>GuardStatus</code></td><td><span class="tag tag-added">新增</span></td><td>两个方向的消息与服务名</td><td>app 与扩展的约定只写一处</td><td class="numeric">3</td></tr>
+        <tr><td><code>Sources/MassKillGuardEngine/</code> · <code>LaunchGuard</code>、<code>SignalGuard</code>、<code>SignalBursts</code>、<code>GuardContext</code>、<code>EventLog</code>、<code>Pass</code>、<code>ConfigurationStore</code>、<code>UserNotifier</code>、<code>Evaluation</code>、<code>EvaluationWorker</code></td><td><span class="tag tag-moved">移动</span></td><td>从命令行 target 移来，逻辑不变</td><td>扩展要用</td><td class="numeric">1</td></tr>
+        <tr><td><code>Sources/MassKillGuardEngine/GuardEngine.swift</code> · <code>GuardEngine</code></td><td><span class="tag tag-added">新增</span></td><td><code>Daemon.run()</code> 里建客户端、注册两层的部分；进程带 <code>evaluate</code> 参数时转去做子进程的事</td><td>扩展与 <code>daemon</code> 只调它一个</td><td class="numeric">1</td></tr>
+        <tr><td><code>Sources/MassKillGuardEngine/Pause.swift</code> · <code>Pause</code></td><td><span class="tag tag-added">新增</span></td><td>暂停到何时，存成 root 才能写的文件</td><td>重启后仍有效、到点失效</td><td class="numeric">2</td></tr>
+        <tr><td><code>LaunchGuard.decide</code>、<code>SignalGuard.decide</code></td><td><span class="tag tag-changed">修改</span></td><td>判定超标之后先看暂停，再看放行</td><td>暂停期间不消耗放行</td><td class="numeric">2</td></tr>
+        <tr><td><code>Sources/MassKillGuardEngine/GuardServiceHost.swift</code> · <code>GuardServiceHost</code></td><td><span class="tag tag-added">新增</span></td><td>监听、答复、向连着的 app 推送事件与状态</td><td>扩展对外的唯一入口</td><td class="numeric">3</td></tr>
+        <tr><td><code>Sources/MassKillGuardEngine/AuthorizationGate.swift</code> · <code>AuthorizationGate</code></td><td><span class="tag tag-added">新增</span></td><td>登记自定义权限项；核验凭据</td><td>写操作要管理员密码</td><td class="numeric">3</td></tr>
+        <tr><td><code>GuardContext.report</code></td><td><span class="tag tag-changed">修改</span></td><td>先交给 <code>GuardServiceHost</code>，没人答再走 <code>UserNotifier</code></td><td>通知不能丢</td><td class="numeric">3</td></tr>
+        <tr><td><code>Sources/mass-kill-guard/ControlCommands.swift</code> · <code>PauseCommand</code>、<code>ResumeCommand</code></td><td><span class="tag tag-added">新增</span></td><td><code>pause --for &lt;秒&gt;</code>、<code>resume</code>；<code>status</code> 显示暂停到几点</td><td>界面坏了也有退路</td><td class="numeric">2</td></tr>
+        <tr><td><code>Sources/mass-kill-guard/Daemon.swift</code> · <code>Daemon</code></td><td><span class="tag tag-changed">修改</span></td><td>改调 <code>GuardEngine</code>；扩展在运行时拒绝</td><td>不能两边同时拦</td><td class="numeric">1、4</td></tr>
+        <tr><td><code>Sources/MassKillGuardAppCore/</code> · <code>GuardConnection</code>、<code>GuardModel</code>、<code>EventListModel</code>、<code>SettingsModel</code>、<code>SetupModel</code></td><td><span class="tag tag-added">新增</span></td><td>连接与重连；各界面的状态</td><td>不依赖 AppKit，可单独测</td><td class="numeric">5–8</td></tr>
+        <tr><td><code>Sources/MassKillGuardUI/</code>、<code>Sources/MassKillGuardApp/</code></td><td><span class="tag tag-added">新增</span></td><td>只做再导出</td><td>壳只 <code>import MassKillGuardApp</code></td><td class="numeric">5</td></tr>
+        <tr><td><code>Tests/MassKillGuardEngineTests/</code>、<code>Tests/MassKillGuardAppCoreTests/</code></td><td><span class="tag tag-added">新增</span></td><td>现有 <code>MassKillGuardTests</code> 并入前者</td><td>跟着模块走</td><td class="numeric">1–8</td></tr>
+        <tr><td><code>MassKillGuard.xcodeproj</code></td><td><span class="tag tag-added">新增</span></td><td>两个 target：<code>MassKillGuard</code>（app）、<code>MassKillGuardExtension</code>（系统扩展）</td><td>包做不出这两种产物</td><td class="numeric">4、5</td></tr>
+        <tr><td><code>MassKillGuardExtension/main.swift</code>、<code>Info.plist</code>、<code>.entitlements</code></td><td><span class="tag tag-added">新增</span></td><td>启动 <code>GuardEngine</code> 与 <code>GuardServiceHost</code>；声明 <code>NSEndpointSecurityMachServiceName</code></td><td>扩展只是外壳</td><td class="numeric">4</td></tr>
+        <tr><td><code>MassKillGuard/AppDelegate.swift</code>、<code>ExtensionActivator.swift</code></td><td><span class="tag tag-added">新增</span></td><td>装配；提激活、替换、停用请求；<code>--deactivate</code> 供卸载用</td><td><code>OSSystemExtensionRequest</code> 只能由 app 提</td><td class="numeric">4、5</td></tr>
+        <tr><td><code>MassKillGuard/StatusItem/StatusItemController.swift</code></td><td><span class="tag tag-added">新增</span></td><td>图标与菜单</td><td>—</td><td class="numeric">5</td></tr>
+        <tr><td><code>MassKillGuard/Main/</code> · <code>MainWindowController</code>、<code>MainSplitViewController</code>、<code>EventListViewController</code>、<code>EventCellView</code>、<code>EventDetailViewController</code>、<code>SetupViewController</code></td><td><span class="tag tag-added">新增</span></td><td>记录窗口与引导</td><td>—</td><td class="numeric">5、6</td></tr>
+        <tr><td><code>MassKillGuard/Settings/</code> · <code>SettingsWindowController</code>、<code>SettingsViewController</code></td><td><span class="tag tag-added">新增</span></td><td>设置窗口</td><td>—</td><td class="numeric">7</td></tr>
+        <tr><td><code>MassKillGuard/AuthorizationRequester.swift</code></td><td><span class="tag tag-added">新增</span></td><td>做出交给扩展的授权凭据</td><td>—</td><td class="numeric">7</td></tr>
+        <tr><td><code>MassKillGuard/Notifications/NotificationController.swift</code></td><td><span class="tag tag-added">新增</span></td><td>发通知，处理两个按钮</td><td>—</td><td class="numeric">8</td></tr>
+        <tr><td><code>install.sh</code></td><td><span class="tag tag-changed">修改</span></td><td>编译 app 与命令行、由内到外签名、装、迁移旧服务；卸载先停用扩展；<code>--products &lt;目录&gt;</code> 装编好的</td><td>编译和安装常常不在同一台</td><td class="numeric">4、9</td></tr>
+        <tr><td><code>local.mass-kill-guard.plist</code></td><td><span class="tag tag-removed">删除</span></td><td>—</td><td>不再有后台服务</td><td class="numeric">9</td></tr>
+        <tr><td><code>Sources/mass-kill-guard-checks/</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>--installed</code>：不自己起守卫，测已经装好的扩展</td><td>要证明扩展里的行为和第一版一样</td><td class="numeric">4</td></tr>
+        <tr><td><code>Scripts/run-virtual-machine-checks.zsh</code>、<code>Scripts/check-installation.zsh</code></td><td><span class="tag tag-changed">修改</span></td><td>新的包路径；装 app、升级、重启、卸载</td><td>—</td><td class="numeric">1、4、9</td></tr>
+        <tr><td><code>README.md</code>、<code>Documentations/Guides/UsingMassKillGuard.md</code>、<code>Documentations/Internal/MassKillGuardImplementation.md</code></td><td><span class="tag tag-changed">修改</span></td><td>装法、界面、暂停、谁核验密码、为什么命令行不在 app 里</td><td>行为变了</td><td class="numeric">9</td></tr>
+      </tbody>
+    </table>
+    </div>
+    </div>
+  </details>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <p>标识：app 是 <code>com.JH.MassKillGuard</code>，扩展与它的 Mach 服务都叫 <code>com.JH.MassKillGuard.Extension</code>，权限项是 <code>com.JH.MassKillGuard.change</code>。Debug 版 app 用 <code>com.JH.MassKillGuard.debug</code>，不带扩展，只连已经装好的那个。日志的 subsystem 仍是 <code>local.mass-kill-guard</code>。</p>
+  <details>
+    <summary>两个方向的消息</summary>
+    <div class="details-body">
+<p><code>Data</code> 都是 JSON，编码的类型写在注释里。</p>
+<pre><code><span class="token-comment">/// What the app can ask the extension.</span>
+<span class="token-keyword">@objc package protocol</span> <span class="token-type">GuardServiceProtocol</span> {
+    <span class="token-comment">/// Replies with a `GuardStatus`. Everybody may ask.</span>
+    <span class="token-keyword">func</span> status(reply: <span class="token-keyword">@escaping @Sendable</span> (<span class="token-type">Data</span>) -&gt; <span class="token-type">Void</span>)
+    <span class="token-comment">/// Ends a pause early. Everybody may, because it only protects more.</span>
+    <span class="token-keyword">func</span> resume(reply: <span class="token-keyword">@escaping @Sendable</span> ((<span class="token-keyword">any</span> <span class="token-type">Error</span>)?) -&gt; <span class="token-type">Void</span>)
+
+    <span class="token-comment">// These ask for the password of an administrator. `authorization` is the
+    // external form of an `AuthorizationRef` that the app has created.</span>
+    <span class="token-keyword">func</span> allowNextKill(within seconds: <span class="token-type">Int</span>, authorization: <span class="token-type">Data</span>, reply: <span class="token-keyword">@escaping @Sendable</span> ((<span class="token-keyword">any</span> <span class="token-type">Error</span>)?) -&gt; <span class="token-type">Void</span>)
+    <span class="token-keyword">func</span> pause(for seconds: <span class="token-type">Int</span>, authorization: <span class="token-type">Data</span>, reply: <span class="token-keyword">@escaping @Sendable</span> ((<span class="token-keyword">any</span> <span class="token-type">Error</span>)?) -&gt; <span class="token-type">Void</span>)
+    <span class="token-comment">/// `configuration` is a `GuardConfiguration`.</span>
+    <span class="token-keyword">func</span> apply(_ configuration: <span class="token-type">Data</span>, authorization: <span class="token-type">Data</span>, reply: <span class="token-keyword">@escaping @Sendable</span> ((<span class="token-keyword">any</span> <span class="token-type">Error</span>)?) -&gt; <span class="token-type">Void</span>)
+}
+
+<span class="token-comment">/// What the extension tells every app that is connected.</span>
+<span class="token-keyword">@objc package protocol</span> <span class="token-type">GuardObserverProtocol</span> {
+    <span class="token-comment">/// `event` is a `LoggedEvent`. Replies whether the user was notified.</span>
+    <span class="token-keyword">func</span> eventDidOccur(_ event: <span class="token-type">Data</span>, reply: <span class="token-keyword">@escaping @Sendable</span> (<span class="token-type">Bool</span>) -&gt; <span class="token-type">Void</span>)
+    <span class="token-comment">/// `status` is a `GuardStatus`.</span>
+    <span class="token-keyword">func</span> statusDidChange(_ status: <span class="token-type">Data</span>)
+}
+
+<span class="token-keyword">package struct</span> <span class="token-type">GuardStatus</span>: <span class="token-type">Codable</span>, <span class="token-type">Equatable</span>, <span class="token-type">Sendable</span> {
+    <span class="token-comment">/// `CFBundleVersion` of the extension that runs.</span>
+    <span class="token-keyword">var</span> build: <span class="token-type">String</span>
+    <span class="token-keyword">var</span> startDate: <span class="token-type">Date</span>
+    <span class="token-keyword">var</span> configuration: <span class="token-type">GuardConfiguration</span>
+    <span class="token-comment">/// Why the settings of the file do not apply, if they do not.</span>
+    <span class="token-keyword">var</span> configurationProblem: <span class="token-type">String</span>?
+    <span class="token-keyword">var</span> pausedUntil: <span class="token-type">Date</span>?
+    <span class="token-keyword">var</span> nextKillAllowedUntil: <span class="token-type">Date</span>?
+}</code></pre>
+    </div>
+  </details>
+  <details>
+    <summary>引擎与暂停</summary>
+    <div class="details-body">
+<pre><code><span class="token-comment">/// Both guards, whatever process they live in.</span>
+<span class="token-keyword">package final class</span> <span class="token-type">GuardEngine</span>: <span class="token-type">Sendable</span> {
+    <span class="token-comment">/// Does the work of a worker and never returns when the process was
+    /// started as one. Call it first in `main`.</span>
+    <span class="token-keyword">package static func</span> runWorkerIfNeeded()
+
+    <span class="token-keyword">package init</span>(paths: <span class="token-type">GuardPaths</span>) <span class="token-keyword">throws</span>
+}
+
+<span class="token-comment">/// A time in which nothing is stopped, only written down.</span>
+<span class="token-keyword">struct</span> <span class="token-type">Pause</span>: <span class="token-type">Sendable</span> {
+    <span class="token-keyword">static let</span> longest: <span class="token-type">TimeInterval</span> = <span class="token-number">3600</span>
+
+    <span class="token-keyword">var</span> url: <span class="token-type">URL</span>
+
+    <span class="token-keyword">func</span> begin(until date: <span class="token-type">Date</span>) <span class="token-keyword">throws</span>
+    <span class="token-keyword">func</span> end() <span class="token-keyword">throws</span>
+    <span class="token-comment">/// When the pause ends, or `nil` when there is none. A date further away
+    /// than `longest` does not count: the clock was changed.</span>
+    <span class="token-keyword">func</span> end(at date: <span class="token-type">Date</span> = <span class="token-type">Date</span>()) -&gt; <span class="token-type">Date</span>?
+}</code></pre>
+<p>超标之后的判断顺序，两层一样：暂停中 → 记成 <code>paused</code> 并放行；有放行 → 用掉、记成 <code>allowed</code> 并放行；否则照第一版拒绝（信号层在只记录时记成 <code>observed</code>）。</p>
+    </div>
+  </details>
+  <details>
+    <summary>密码怎么核验</summary>
+    <div class="details-body">
+<p>权限项在扩展启动时用 <code>AuthorizationRightSet</code> 写入并读回核对，防止有人先放一条宽松的同名规则：</p>
+<pre><code>[
+    <span class="token-string">"class"</span>: <span class="token-string">"user"</span>, <span class="token-string">"group"</span>: <span class="token-string">"admin"</span>, <span class="token-string">"authenticate-user"</span>: <span class="token-keyword">true</span>,
+    <span class="token-string">"allow-root"</span>: <span class="token-keyword">false</span>, <span class="token-string">"session-owner"</span>: <span class="token-keyword">false</span>,
+    <span class="token-string">"shared"</span>: <span class="token-keyword">false</span>, <span class="token-string">"timeout"</span>: <span class="token-number">0</span>,
+]</code></pre>
+<p>核验在扩展里做：<code>AuthorizationCreateFromExternalForm</code>，再以 <code>[.extendRights, .interactionAllowed]</code> 调 <code>AuthorizationCopyRights</code>，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程。</p>
+    </div>
+  </details>
+  <details>
+    <summary>签名与版本号</summary>
+    <div class="details-body">
+<p>签名由 <code>install.sh</code> 做，不交给 Xcode：没有团队时，Xcode 拒绝给带受限权限的 target 签名（推测，步骤 4 确认）。工程用 <code>CODE_SIGNING_ALLOWED=NO</code> 编译，再由内到外临时签名：<code>Contents/Frameworks/*</code> → 扩展（带 <code>endpoint-security.client</code>）→ app（带 <code>system-extension.install</code>）。版本号用编译时刻，形如 <code>2026.1224.2105</code>，app 与扩展相同。</p>
+    </div>
+  </details>
+</section>
+
+<section id="motivation">
+  <h2>动机与调研</h2>
+  <p>第一版（0001）在虚拟机里试用没有问题，但用户认为日常使用还缺两样：</p>
+  <ul>
+    <li><strong>看不见</strong>：在不在运行、拦过什么，只能敲 <code>mass-kill-guard status</code> 和 <code>log</code>；通知由「脚本编辑器」代发，点了没有反应，也不能从那里放行。</li>
+    <li><strong>装法不正规</strong>：<code>install.sh</code> 直接往 <code>/Library/LaunchDaemons</code> 放一个服务，系统设置里看不到它是什么、也没有像样的开关。系统扩展是 Apple 为这类程序准备的形态：要用户亲自允许，停用要密码，崩溃后由系统拉起。</li>
+  </ul>
+  <details>
+    <summary>现状代码</summary>
+    <div class="details-body">
+    <ul>
+      <li>拦截逻辑只有 <code>Daemon.run()</code> 一个入口（<code>Sources/mass-kill-guard/Daemon.swift:43</code>）：建 <code>GuardContext</code>，用 <code>EndpointSecurityClient</code> 注册 <code>.exec</code> 与 <code>.signal</code>，兜底都是放行。它和命令行混在同一个可执行 target 里，别的 target 用不了。</li>
+      <li>设置、放行、日志、状态都是 root 才能写的文件（<code>GuardPaths.swift</code>），改了立即生效，命令行直接写文件，不和服务通信。</li>
+      <li>比对正则的子进程是「启动自己、带 <code>evaluate</code> 参数」（<code>Evaluation.swift</code>），可执行文件路径取自当前进程。</li>
+      <li>通知经 <code>launchctl asuser … osascript</code> 发（<code>UserNotifier.swift</code>）。</li>
+    </ul>
+    </div>
+  </details>
+  <details>
+    <summary>Apple 的规定与签名现状</summary>
+    <div class="details-body">
+    <p>出处：Installing System Extensions and Drivers；Debugging and testing system extensions；<code>com.apple.developer.endpoint-security.client</code>。</p>
+    <ul>
+      <li>扩展放在 <code>Contents/Library/SystemExtensions/&lt;bundle id&gt;.systemextension</code>，app 必须在 <code>/Applications</code>，由 app 用 <code>OSSystemExtensionRequest</code> 激活，第一次要用户在系统设置里允许。</li>
+      <li>Endpoint Security 权限要向 Apple 申请；关了 SIP 时系统跳过签名与公证检查。</li>
+      <li>app 与扩展的 Team ID 必须一致。</li>
+      <li>用户的钥匙串里有 Developer ID 证书，没有带 Endpoint Security 权限的描述文件。0001 已经实测：用 Developer ID 签名、没有描述文件的程序一启动就被杀，临时签名的可以运行。</li>
+    </ul>
+    </div>
+  </details>
+  <h3>小实验：临时签名的扩展能不能用</h3>
+  <p>做法：最小的 app 加只旁听的扩展，都用临时签名，装进关了 SIP 的 macOS 27.2 虚拟机，没有打开开发者模式。实验代码不入库。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>问题</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>能不能激活</td><td>能，用户允许一次</td><td><code>finished with result 0</code>，<code>systemextensionsctl list</code> 显示 <code>activated enabled</code>，Team ID 一栏是 <code>-</code></td></tr>
+      <tr><td>扩展能不能用 Endpoint Security</td><td>能，以 root 运行</td><td><code>es_new_client: 0</code>、<code>es_subscribe: 0</code>，事件数从 39 增到 56</td></tr>
+      <tr><td>要不要另给「完全磁盘访问」</td><td>不要</td><td>没有授权就能打开 <code>TCC.db</code></td></tr>
+      <tr><td>普通用户的 app 能不能连上扩展</td><td>能，扩展看得到对方的 uid</td><td><code>peer uid 501</code></td></tr>
+      <tr><td>扩展能不能再启动自己、降成 <code>nobody</code></td><td>能</td><td><code>child ran, dropped rights: true</code></td></tr>
+      <tr><td>升级后要不要重新允许</td><td>不要，连升两次都直接完成</td><td><code>replaces 2 with 3</code> → <code>result 0</code></td></tr>
+      <tr><td>崩溃后</td><td>约 5 秒由系统拉起</td><td><code>kill -KILL</code> 后换了进程号，<code>es_new_client: 0</code></td></tr>
+      <tr><td>普通用户能不能停用</td><td>不输密码不行</td><td>app 提停用请求：<code>requires authorization</code>，扩展仍是 <code>activated enabled</code></td></tr>
+      <tr><td>root 能不能不经界面停用</td><td>不能</td><td><code>sudo systemextensionsctl uninstall</code>：<code>no user interaction was possible</code></td></tr>
+      <tr><td>用 <code>rm</code> 删掉 app 之后</td><td>扩展照样在跑</td><td>20 秒后仍是 <code>activated enabled</code></td></tr>
+      <tr><td>普通用户能不能挪走归 root 所有的 app</td><td>不能</td><td><code>mv: … Permission denied</code></td></tr>
+      <tr><td>临时签名的 app 能不能拿到通知权限</td><td>能</td><td><code>notifications granted: true</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout callout-warning">
+    <p class="callout-title">没有验证的</p>
+    <p>推测可行，由对应步骤的验收确认：重启后扩展自己起来；扩展里做授权类（不只是通知类）的决定；扩展代 app 弹系统密码框；重装后通知权限还在不在；macOS 26 上能不能激活（用户的两台都是 27.2，只影响虚拟机里的危险检查）。</p>
+  </div>
+  <p><strong>通信用什么</strong>：用户自己的 <code>swift-helper-service</code> 有现成的类型化请求，但它的处理函数拿不到连接、不能反向推送，还会带进一个谁都能往里登记的端点表。Foundation 的 <code>NSXPCConnection</code> 在小实验里已经跑通，两个方向都能发。</p>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <h3>用户可见变化</h3>
+  <ul>
+    <li>多出菜单栏图标、记录窗口、设置窗口；通知显示为 MassKillGuard 发的，能点。</li>
+    <li><code>mass-kill-guard</code> 多出 <code>pause</code>、<code>resume</code>；其余子命令不变。</li>
+    <li>日志里多出一种结果 <code>paused</code>。</li>
+    <li>第一版的后台服务被扩展取代；两台真机都没装过第一版，只有 27.2 虚拟机要迁移。</li>
+  </ul>
+  <h3>可发现性</h3>
+  <p>装完自动打开窗口，照引导走三步。菜单栏图标常驻，没在运行时图标会变。信号层默认仍只记录，设置里打开：误拦会让正常操作失败，先看几天记录。</p>
+  <h3>数据与配置兼容</h3>
+  <p>设置、日志、放行文件原样沿用。旧版命令行不认识 <code>paused</code>，会跳过那几行；升级时命令行一起换，不会遇到。</p>
+  <h3>平台与最低版本</h3>
+  <p>仍是 macOS 26，要关 SIP。</p>
+  <h3>发布</h3>
+  <p>app 需要 <code>com.apple.developer.system-extension.install</code>，扩展需要 <code>com.apple.developer.endpoint-security.client</code>。临时签名能用的前提是关了 SIP。不公证、不进 App Store、没有自动更新。</p>
+</section>
+
+<section id="results">
+  <h2>实测结果</h2>
+  <p>实现后填写。</p>
+</section>
+
+<section id="follow-ups">
+  <h2>后续项</h2>
+  <ul>
+    <li><strong>正式签名</strong>：向 Apple 申请 Endpoint Security 权限，批了再换签名、公证，不关 SIP 的机器也能装。要不要申请由用户决定。</li>
+    <li><strong>告诉 agent 为什么被拦</strong>：从 0001 沿用，agent 只看得到 <code>Killed: 9</code>。</li>
+  </ul>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>11 条，最近一条：用户批准，开始实现</summary>
+    <div class="details-body">
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td class="numeric">2026-12-24</td><td>Created as Draft</td><td>用户试过第一版没有问题，认为日常使用还需要图形界面与系统扩展</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>先只给自己的两台用，否掉「现在就向 Apple 申请权限」</td><td>用户选择；两台都关了 SIP，实测临时签名能用，以后只换签名</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>可选工序：用了带验收、独立方案对比、做小实验</td><td>用户选择</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>菜单栏加窗口，否掉「只有菜单栏」与「普通窗口 app」</td><td>用户选择；状态要一直看得到，详情又放不进菜单</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>加限时暂停，最长 1 小时</td><td>用户选择；连着清理很多进程时不用一次次放行，到点自动恢复就不会忘</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>「放行一次」是 60 秒内的下一次，否掉「只放行刚被拦的那条」</td><td>用户选择；循环 <code>kill</code> 认不出是不是同一条，而且与命令行一致</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>独立方案对比：差异 11 处，问用户 2 处，查证吸收 7 处，小实验解决 1 处，自己定 1 处（通信方式）</td><td>吸收的有：app 没开时照样通知、命令行不放进 app 包、app 归 root 所有、权限项每次启动核对</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>用 <code>NSXPCConnection</code>，否掉 <code>swift-helper-service</code></td><td>它不能反向推送，还带进一个谁都能写的登记表；小实验里 <code>NSXPCConnection</code> 已跑通</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>扩展自己请系统弹密码框，否掉「app 验证完告诉扩展」</td><td>agent 可以绕过 app 直接连扩展</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>命令行照旧读写文件，不走扩展的服务</td><td><code>sudo</code> 本来就能写这些文件，多一条路没有好处；扩展坏了它还能用</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>用户批准，开始实现</td><td>可选工序：每步交给新开的 subagent；几步同时做没用，步骤大多前后相依</td></tr>
+      </tbody>
+    </table>
+    </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>
