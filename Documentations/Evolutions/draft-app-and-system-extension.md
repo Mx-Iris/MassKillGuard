@@ -460,19 +460,19 @@ C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖�
    - 依赖：步骤 5
    - 行为：输对密码才放行；取消时什么都没变、也不报错；同一分钟里第二次仍要输；不合法的数字不能应用；写坏的配置文件显示原因，不会被覆盖
    - 验收：单元测试；设置窗口截图；要你看：输一次密码放行，再 `pkill -f dummy-`
-   - 证据：`29cab86` 上单元测试 97 + 54 + 90 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，21 项 PASS，包括 `without the password nothing is allowed, and nobody waits any longer`、`the next mass kill goes ahead, and at once nothing is allowed any more`
+   - 证据：`b57c868` 上单元测试 137 + 54 + 98 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，26 项 PASS，包括 `without the password nothing is allowed, and nobody waits any longer`、`the next mass kill goes ahead, and at once nothing is allowed any more`
    - 截图：设置窗口 7 种状态，文字没有截断；写坏的配置文件原先露出程序内部的报错，已改成说明哪里不对
 8. **通知**（自动检查已过，等用户允许通知） —— `NotificationController`
    - 依赖：步骤 6、7
    - 行为：拦下时由 app 发一条，`osascript` 不再发；app 没开时由 `osascript` 发；同一来源 10 秒内一条；「Show」打开那一次的详情；「Allow Next Time…」弹出密码框
    - 验收：系统日志里通知来自 `com.JH.MassKillGuard`，退出 app 再拦一次来自「脚本编辑器」；要你看：两个按钮
-   - 证据：`7f54d99` 上单元测试 136 + 54 + 95 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，26 项 PASS，包括 `"Show" in a notification starts the app and opens the window with that event`、`without the app a mass kill is stopped all the same`、`and then the extension notifies the user`
+   - 证据：`b57c868` 上，与步骤 7 同一次运行，包括 `"Show" in a notification starts the app and opens the window with that event`、`without the app a mass kill is stopped all the same`、`and then the extension notifies the user`
    - 还没证明：由 app 自己发出的那条。要先有人在屏幕上允许通知，所以检查报 `SKIP  the app may not notify anybody (permission: undecided)`
 9. **卸载与文档**（安装部分已验证，等用户输密码卸载） —— `install.sh --uninstall`、删 `local.mass-kill-guard.plist`、README、使用指南、实现说明
    - 依赖：步骤 4、7
    - 行为：卸载先弹密码框，停用后什么都不留；取消密码框时什么都没删
    - 验收：26.6.2 上卸载 → `systemextensionsctl list` 没有启用中的扩展，`check-installation.zsh vm@… --uninstall` 退出码 0，包括 `no extension is active any more`、`nothing of it runs`、`no file is left`（要你输一次密码）
-   - 证据：`7f54d99` 上 `check-installation.zsh vm@… --restart` → 退出码 0，19 项 PASS、1 项 SKIP，安装、升级、拒绝降级、重启后仍在保护都正常；`run-virtual-machine-checks.zsh vm@… --installed --allow-dangerous` → `38 passed, 0 failed`
+   - 证据：`b57c868` 上 `check-installation.zsh vm@… --restart` → 退出码 0，19 项 PASS、1 项 SKIP，安装、升级、拒绝降级、重启后仍在保护都正常；`run-virtual-machine-checks.zsh vm@… --installed --allow-dangerous` → `38 passed, 0 failed`
    - 还没证明：卸载本身，macOS 要人在屏幕上输密码
 
 C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
@@ -481,7 +481,26 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 
 ## 实测结果
 
-实现后填写。
+最后一次验证（macOS 26.6.2 虚拟机，`b57c868`，之后只改了文档）：
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 289 项通过 |
+| 真实检查 `--installed --allow-dangerous`，含事故重演 | 38 项通过，按设计跳过 2 项（要拿没有守卫的机器作对照） |
+| app 检查 `check-app.zsh` | 26 项通过，跳过 1 项（还没有人允许通知） |
+| 安装检查 `check-installation.zsh --restart` | 19 项通过，跳过 1 项（扩展装着时，旧版服务只能登记、不能运行） |
+
+代价（空闲时）：
+
+| 项目 | 占用 |
+|---|---|
+| 扩展的内存 | 4 MB |
+| app 的内存，窗口开着 | 11 MB |
+| 打开一份 20 MB 的日志 | 窗口 87 毫秒后出现 |
+
+- **重演事故**：那条命令这次会结束 41 种程序的 55 个进程，一个都没死。
+- **审查修复的测试**：把修复退回去，对应的新测试都失败；还原后全过。
+- **没做的**：输对密码后的放行、app 自己发的通知、卸载，都要有人在屏幕前（步骤 7–9 的「要你看」）；在 27.2 上从零装一遍（C2）；没有装到真机上。
 
 ## 后续项
 
@@ -525,3 +544,5 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-25 | 通知里只存时间和内容的摘要 | 整份程序清单可能超出系统限制；旧通知点开时靠摘要在日志里认出那一条，认不出就说「已不在日志里」 |
 | 2026-12-25 | 带 `--deactivate` 移除扩展也记下版本 | 要重启才移除干净时，重启后 app 会立刻把它装回来；`install.sh` 安装时清掉这条记录 |
 | 2026-12-25 | 登录项由 app 的隐藏参数 `--login-item` 取消 | 只有 app 自己能取消它；放在输过密码之后，用户取消卸载时登录项才不会先没了 |
+| 2026-12-25 | 本机进程不停地问状态又不收答复，不防 | 属于故意破坏，不在防护范围内；最坏是扩展被系统结束，几秒后自己起来 |
+| 2026-12-25 | 实现完成，待用户看过后收尾 | 能自动检查的都通过；剩下的要用户在虚拟机屏幕上输密码 |

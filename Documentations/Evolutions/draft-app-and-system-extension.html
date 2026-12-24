@@ -731,7 +731,34 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <section id="results">
   <h2>实测结果</h2>
-  <p>实现后填写。</p>
+  <p>最后一次验证（macOS 26.6.2 虚拟机，<code>b57c868</code>，之后只改了文档）：</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>检查</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>单元测试</td><td>289 项通过</td></tr>
+      <tr><td>真实检查 <code>--installed --allow-dangerous</code>，含事故重演</td><td>38 项通过，按设计跳过 2 项（要拿没有守卫的机器作对照）</td></tr>
+      <tr><td>app 检查 <code>check-app.zsh</code></td><td>26 项通过，跳过 1 项（还没有人允许通知）</td></tr>
+      <tr><td>安装检查 <code>check-installation.zsh --restart</code></td><td>19 项通过，跳过 1 项（扩展装着时，旧版服务只能登记、不能运行）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>代价（空闲时）：</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>项目</th><th>占用</th></tr></thead>
+    <tbody>
+      <tr><td>扩展的内存</td><td>4 MB</td></tr>
+      <tr><td>app 的内存，窗口开着</td><td>11 MB</td></tr>
+      <tr><td>打开一份 20 MB 的日志</td><td>窗口 87 毫秒后出现</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li><strong>重演事故</strong>：那条命令这次会结束 41 种程序的 55 个进程，一个都没死。</li>
+    <li><strong>审查修复的测试</strong>：把修复退回去，对应的新测试都失败；还原后全过。</li>
+    <li><strong>没做的</strong>：输对密码后的放行、app 自己发的通知、卸载，都要有人在屏幕前（步骤 7–9 的「要你看」）；在 27.2 上从零装一遍（C2）；没有装到真机上。</li>
+  </ul>
 </section>
 
 <section id="follow-ups">
@@ -745,7 +772,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>33 条，最近一条：登录项由 app 的隐藏参数 <code>--login-item</code> 取消</summary>
+    <summary>35 条，最近一条：实现完成，待用户看过后收尾</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -784,6 +811,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-25</td><td>通知里只存时间和内容的摘要</td><td>整份程序清单可能超出系统限制；旧通知点开时靠摘要在日志里认出那一条，认不出就说「已不在日志里」</td></tr>
         <tr><td class="numeric">2026-12-25</td><td>带 <code>--deactivate</code> 移除扩展也记下版本</td><td>要重启才移除干净时，重启后 app 会立刻把它装回来；<code>install.sh</code> 安装时清掉这条记录</td></tr>
         <tr><td class="numeric">2026-12-25</td><td>登录项由 app 的隐藏参数 <code>--login-item</code> 取消</td><td>只有 app 自己能取消它；放在输过密码之后，用户取消卸载时登录项才不会先没了</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>本机进程不停地问状态又不收答复，不防</td><td>属于故意破坏，不在防护范围内；最坏是扩展被系统结束，几秒后自己起来</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>实现完成，待用户看过后收尾</td><td>能自动检查的都通过；剩下的要用户在虚拟机屏幕上输密码</td></tr>
       </tbody>
     </table>
     </div>
