@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: [0001](0001-mass-kill-guard-initial-design.md)（初始设计：命令行加后台服务），本提案换掉它的安装形态，拦截规则不变
 - **实现分支 / PR**: `feature/app-and-system-extension`
-- **配套文档**: 待定 —— 落地时更新 [使用指南](../Guides/UsingMassKillGuard.md) 与 [实现说明](../Internal/MassKillGuardImplementation.md)
+- **配套文档**: [使用指南](../Guides/UsingMassKillGuard.md)、[实现说明](../Internal/MassKillGuardImplementation.md)
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -80,7 +80,7 @@
 
 **命令行**保留全部子命令，再加 `pause` 与 `resume`，仍装在只有 root 能写的目录，不放进 app 包（`/Applications` 对管理员组可写，用 `sudo` 运行那里的程序等于把 root 交出去）。它照旧直接读写文件，和 app 看到的是同一份事实。隐藏的 `daemon` 子命令留给虚拟机检查用，检测到扩展在运行就拒绝启动：两边同时拦，一次放行会不够用。
 
-**安装**：`install.sh` 编译、临时签名、装到 `/Applications`（归 root 所有）、停掉并删除第一版的后台服务、打开 app。app 发现包里的扩展比正在运行的新，就请系统替换。版本号取编译时刻（UTC），保证每次都更大。**卸载**：`install.sh --uninstall` 先让 app 弹密码框停用扩展，确认停掉了再删文件；停不掉就什么都不删。
+**安装**：`install.sh` 编译、临时签名、装到 `/Applications`（归 root 所有）、停掉并删除第一版的后台服务、打开 app。app 发现包里的扩展比正在运行的新，就请系统替换。版本号取编译时刻（UTC），保证每次都更大。**卸载**：`install.sh --uninstall` 先让 app 弹密码框停用扩展，确认停掉了再取消登录项、删文件，app 最后删；取消密码框或停不掉就什么都不删。设置与日志一起删，弹框之前先说明。
 
 **以后换正式签名**：bundle identifier 现在就用正式的。拿到 Apple 的权限后，只换证书、描述文件，再给扩展加一条「对方必须是同一 Team ID」的检查。
 
@@ -461,7 +461,7 @@ C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖�
    - 行为：拦下时由 app 发一条，`osascript` 不再发；app 没开时由 `osascript` 发；同一来源 10 秒内一条；「Show」打开那一次的详情；「Allow Next Time…」弹出密码框
    - 验收：系统日志里通知来自 `com.JH.MassKillGuard`，退出 app 再拦一次来自「脚本编辑器」；要你看：两个按钮
    - 证据：
-9. **卸载与文档** —— `install.sh --uninstall`、删 `local.mass-kill-guard.plist`、README、使用指南、实现说明
+9. **卸载与文档**（待验证） —— `install.sh --uninstall`、删 `local.mass-kill-guard.plist`、README、使用指南、实现说明
    - 依赖：步骤 4、7
    - 行为：卸载先弹密码框，停用后什么都不留；取消密码框时什么都没删
    - 验收：26.6.2 上卸载 → `systemextensionsctl list` 没有启用中的扩展，`check-installation.zsh` 的「nothing is left」通过（要你输一次密码）
@@ -515,3 +515,5 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-25 | 系统迟迟不收通知时，app 答「没有」并撤回自己那条 | 最坏是用户短暂看到两条；反过来先答「已经通知」，就可能两边都没发 |
 | 2026-12-25 | 只关了横幅仍算已通知，横幅与通知中心都关了按没权限处理 | 前者事后还找得到，是用户自己的选择；后者一点痕迹都没有 |
 | 2026-12-25 | 通知里只存时间和内容的摘要 | 整份程序清单可能超出系统限制；旧通知点开时靠摘要在日志里认出那一条，认不出就说「已不在日志里」 |
+| 2026-12-25 | 带 `--deactivate` 移除扩展也记下版本 | 要重启才移除干净时，重启后 app 会立刻把它装回来；`install.sh` 安装时清掉这条记录 |
+| 2026-12-25 | 登录项由 app 的隐藏参数 `--login-item` 取消 | 只有 app 自己能取消它；放在输过密码之后，用户取消卸载时登录项才不会先没了 |
