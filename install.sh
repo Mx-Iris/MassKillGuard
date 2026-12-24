@@ -2,7 +2,7 @@
 # Builds MassKillGuard and installs it: the app with its system extension, and the command line.
 #
 #   ./install.sh                       Install, or update an earlier version. Settings and log stay.
-#   ./install.sh --uninstall           Remove everything, once the extension is gone.
+#   ./install.sh --uninstall           Remove everything, also the settings and the log.
 #   ./install.sh --build-only <path>   Only build, and put what is needed to install into a directory.
 #   ./install.sh --products <path>     Install what --build-only has made, maybe on another Mac.
 #
@@ -12,6 +12,12 @@
 # Run it as yourself while you are logged in at the screen. It asks for your password before it
 # changes the system. The first time, macOS wants you to allow the extension in System Settings;
 # this waits for you and tells where.
+#
+# Uninstalling asks for your password once more, on the screen: macOS wants it before it lets go of
+# the extension. Nothing is removed before that. When you cancel, everything stays the way it is.
+#
+#   Exit status of --uninstall: 0 when nothing is left, 3 when the Mac has to be restarted first and
+#   nothing was removed yet, and 1 when something else has gone wrong.
 #
 # Everything is signed ad hoc with restricted entitlements, which only works while System Integrity
 # Protection is turned off.
@@ -29,6 +35,8 @@ link=/usr/local/bin/mass-kill-guard
 application=/Applications/MassKillGuard.app
 applicationIdentifier=com.JH.MassKillGuard
 extension=com.JH.MassKillGuard.Extension
+# Stands for the password of an administrator. The extension adds it to those of the system.
+right=com.JH.MassKillGuard.change
 extensionWithinApplication=Contents/Library/SystemExtensions/$extension.systemextension
 # Of the first version, which ran as a service of launchd.
 service=/Library/LaunchDaemons/$label.plist
@@ -75,6 +83,12 @@ activeVersion() {
     extensionList | sed -nE 's|.*\([^/)]*/([^)]*)\).*\[activated enabled\].*|\1|p' | sort -V | tail -1
 }
 
+# Also one that waits for the user or is turned off. One that only waits for the next restart to be
+# deleted does nothing any more.
+extensionIsInstalled() {
+    [[ $(extensionList) == *'[activated'* ]] || extensionRuns
+}
+
 extensionRuns() {
     # Its workers have an argument, so they do not count.
     pgrep -f "^/Library/SystemExtensions/[^ ]*/$extension\$" > /dev/null
@@ -84,7 +98,16 @@ isSafe() { # <directory>
     [[ ! -L $1 && $(stat -f %u $1) == 0 && -z $(find $1 -maxdepth 0 -perm +022 ! -perm -1000) ]]
 }
 
+# The user at the screen, or root when nobody is logged in there.
+screenUser() { stat -f %Su /dev/console; }
+
 # MARK: - Changing the system
+
+# Runs something where the user at the screen is logged in. This also works through ssh.
+asScreenUser() { # <command> [<argument> ...]
+    local user=$(screenUser)
+    sudo launchctl asuser $(id -u $user) sudo -n -H -u $user "$@"
+}
 
 stopService() {
     sudo launchctl bootout system/$label 2> /dev/null || true
@@ -169,20 +192,65 @@ fi
 
 # MARK: - Uninstalling
 
-if $uninstalls; then
-    # Without the app nobody could remove the extension any more, and it would go on.
-    if [[ $(extensionList) == *'[activated'* ]] || extensionRuns; then
-        print -u2 "The system extension is still there, so nothing was removed. Remove it first, while you are"
-        print -u2 "logged in at the screen, and restart the Mac if it says so:"
-        print -u2 "    $application/Contents/MacOS/MassKillGuard --deactivate"
+# Has macOS ask for the password and let go of the extension. Only returns when that is done.
+removeExtension() {
+    local exitStatus=0
+    # Without the app nobody can remove the extension any more, not even root, and it would go on.
+    if [[ ! -e $application ]]; then
+        print -u2 "The app is gone but its extension is still there, and only the app can have it removed. So nothing was"
+        print -u2 "removed. Run ./install.sh to put the app back, and then ./install.sh --uninstall once more."
+        print -u2 "To only turn the extension off, open System Settings > General > Login Items & Extensions >"
+        print -u2 "Endpoint Security Extensions."
         exit 1
     fi
+    print "This removes MassKillGuard with its settings and its log. Enter the password of an administrator on the"
+    print "screen of this Mac, where macOS asks for it now. Cancel there to keep everything."
+    # It says itself what has happened. An app that runs already goes on meanwhile.
+    asScreenUser $application/Contents/MacOS/MassKillGuard --deactivate || exitStatus=$?
+    case $exitStatus in
+        0) ;;
+        3)
+            print -u2 "Nothing else was removed yet. Restart this Mac, and then run ./install.sh --uninstall once more."
+            exit 3 ;;
+        *) fail "So nothing was removed." ;;
+    esac
+}
+
+if $uninstalls; then
     checkApplicationIsOurs
-    stopService
+    user=$(screenUser) isComplete=true
+    if [[ $user == root ]] && { [[ -e $application ]] || extensionIsInstalled; }; then
+        print -u2 "Nobody is logged in at the screen of this Mac. macOS asks for a password there before it lets go of the"
+        print -u2 "extension, and the login item belongs to whoever is logged in. So nothing was removed. Log in first."
+        exit 1
+    fi
+    if extensionIsInstalled; then removeExtension; fi
     quitApplication
-    sudo rm -rf $application $program $service $link $data
-    sudo security authorizationdb remove com.JH.MassKillGuard.change 2> /dev/null || true
-    print "removed MassKillGuard"
+    # Not before the app has ended, which could have asked for the extension again at the last moment.
+    for attempt in {1..150}; do extensionIsInstalled || break; sleep 0.2; done
+    if extensionIsInstalled; then
+        fail "macOS says that the extension is removed, but it is still there. So nothing else was removed. Try again."
+    fi
+
+    # From here on nothing guards this Mac, and everything that follows can be done again.
+    if [[ -e $application ]] && ! asScreenUser $application/Contents/MacOS/MassKillGuard --login-item off > /dev/null; then
+        print -u2 "Remove MassKillGuard yourself in System Settings > General > Login Items & Extensions."
+        isComplete=false
+    fi
+    if [[ $user != root ]]; then
+        asScreenUser /usr/bin/defaults delete $applicationIdentifier > /dev/null 2>&1 || true
+        # That leaves an empty file.
+        asScreenUser /bin/rm -f ~$user/Library/Preferences/$applicationIdentifier.plist
+    fi
+    stopService
+    sudo security authorizationdb remove $right 2> /dev/null || true
+    # Somebody else's command could have the same name.
+    [[ $(readlink $link) == $program ]] && sudo rm -f $link
+    sudo rm -rf $program $service $data
+    # Last, so that this can be done again when it was interrupted.
+    sudo rm -rf $application
+    if ! $isComplete; then fail "Everything else is removed."; fi
+    print "MassKillGuard is removed"
     exit 0
 fi
 
@@ -258,15 +326,15 @@ failActivation() {
 }
 
 # Only the app can ask the system for the extension, and it has to run where the user is logged in.
-# This also works through ssh.
 quitApplication
-user=$(stat -f %Su /dev/console)
-if [[ $user == root ]]; then
+if [[ $(screenUser) == root ]]; then
     fail "MassKillGuard is installed, but nobody is logged in. Log in and open $application to activate it."
 fi
+# Whoever installs the app wants its extension, even when they have removed the same version before.
+asScreenUser /usr/bin/defaults delete $applicationIdentifier RemovedExtensionVersion > /dev/null 2>&1 || true
 isOpen=false
 for attempt in {1..5}; do
-    if sudo launchctl asuser $(id -u $user) sudo -n -u $user /usr/bin/open $application; then isOpen=true; break; fi
+    if asScreenUser /usr/bin/open $application; then isOpen=true; break; fi
     sleep 1
 done
 $isOpen || fail "MassKillGuard is installed, but it could not be opened. Open $application to activate it."

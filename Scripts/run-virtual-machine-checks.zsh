@@ -21,7 +21,8 @@
 # It needs no Xcode: what the unit tests link is sent along.
 #
 # Once the system extension is installed there, no other guard starts, and only --installed and
-# --tests-only work. Removing it needs a password at the screen of the virtual machine.
+# --tests-only work. check-installation.zsh --uninstall removes it, which needs somebody to enter a
+# password at the screen of the virtual machine.
 #
 # Exit status: 0 when everything passed.
 

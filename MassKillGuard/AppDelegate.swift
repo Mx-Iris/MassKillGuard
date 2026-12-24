@@ -10,6 +10,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// password of an administrator. What the app ends with is
     /// `ExtensionActivation.Removal.exitStatus`.
     private static let removalArgument = "--deactivate"
+    /// Has the system open the app at login with `on` after it, or no more with
+    /// `off`. Prints how that is then, and ends. With `status` it only prints that.
+    /// For scripts: only the app itself can change it.
+    private static let loginItemArgument = "--login-item"
     /// Draws the interface into the directory that follows, and ends. Nobody can
     /// take a picture of the screen through ssh.
     private static let renderingArgument = "--render-interface"
@@ -59,7 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Not for scripts, which must not depend on the user or on the system.
-        let scriptArguments: Set = [Self.removalArgument, Self.renderingArgument, Self.logRenderingArgument]
+        let scriptArguments: Set = [
+            Self.removalArgument, Self.loginItemArgument, Self.renderingArgument, Self.logRenderingArgument,
+        ]
         if scriptArguments.isDisjoint(with: CommandLine.arguments) {
             notificationController.activate()
         }
@@ -70,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #log(.default, "the app was started with \(arguments, privacy: .public)")
         if arguments.contains(Self.removalArgument) {
             Task { await removeExtensionAndExit() }
+        } else if arguments.contains(Self.loginItemArgument) {
+            changeLoginItemAndExit(Self.value(of: Self.loginItemArgument))
         } else if arguments.contains(Self.renderingArgument) {
             renderAndExit(to: Self.value(of: Self.renderingArgument)) { try $0.render() }
         } else if arguments.contains(Self.logRenderingArgument) {
@@ -294,14 +302,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - For scripts
 
     private func removeExtensionAndExit() async {
-        let removal = await extensionActivator.remove(isRemembered: false)
+        let removal = await extensionActivator.remove()
         let explanation = switch removal {
         case .done: "The extension is removed."
         case .needsRestart: "The extension is removed once the Mac was restarted."
         case .failed(let reason): "The extension was not removed: \(reason)"
         }
         Self.tell(explanation)
+        // What is remembered about it must not get lost with the process.
+        UserDefaults.standard.synchronize()
         exit(removal.exitStatus)
+    }
+
+    private func changeLoginItemAndExit(_ change: String?) {
+        do {
+            switch change {
+            case "on":
+                try LoginItemController.changeLoginItem(opensAtLogin: true)
+            // The system complains when there is nothing to turn off.
+            case "off":
+                if LoginItemController.current != .off {
+                    try LoginItemController.changeLoginItem(opensAtLogin: false)
+                }
+            case "status":
+                break
+            default:
+                Self.tell("Say on, off or status.")
+                exit(64)
+            }
+        } catch {
+            Self.tell("The login item could not be changed: \(error.localizedDescription)")
+            exit(1)
+        }
+        let loginItem = LoginItemController.current
+        let name = switch loginItem {
+        case .off: "off"
+        case .on: "on"
+        case .needsApproval: "needs-approval"
+        }
+        print(name)
+        // When the user has to decide, changing it fails without an error.
+        exit(change == "off" && loginItem != .off ? 1 : 0)
     }
 
     private func renderAndExit(to path: String?, _ render: (InterfaceRenderer) throws -> Void) {

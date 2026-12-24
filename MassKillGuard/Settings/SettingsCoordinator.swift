@@ -56,7 +56,7 @@ final class SettingsCoordinator {
             guard await confirmRemoval() else {
                 return
             }
-            switch await extensionActivator.remove(isRemembered: true) {
+            switch await extensionActivator.remove() {
             case .done:
                 guardModel.extensionWasRemoved()
                 windowController.close()

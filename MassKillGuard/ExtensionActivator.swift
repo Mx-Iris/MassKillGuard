@@ -31,11 +31,15 @@ final class ExtensionActivator: NSObject {
     override init() {
         let folder = Bundle.main.bundleURL.appending(path: "Contents/Library/SystemExtensions/\(GuardService.name).systemextension")
         let version = Bundle(url: folder)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        let removedVersion = UserDefaults.standard.string(forKey: Self.removedVersionKey)
         activation = ExtensionActivation(
-            bundledVersion: version.flatMap(ExtensionVersion.init), removedVersion: removedVersion.flatMap(ExtensionVersion.init)
+            bundledVersion: version.flatMap(ExtensionVersion.init), removedVersion: Self.rememberedVersion
         )
         super.init()
+    }
+
+    /// What the user has removed, as this or another process of the app has kept it.
+    private static var rememberedVersion: ExtensionVersion? {
+        UserDefaults.standard.string(forKey: removedVersionKey).flatMap(ExtensionVersion.init)
     }
 
     /// Has the extension activated because the user wants it, even if they have
@@ -54,6 +58,8 @@ final class ExtensionActivator: NSObject {
             return
         }
         #log(.default, "this app has extension \(version, privacy: .public)")
+        // It can have been removed with an argument while this process runs.
+        activation.recallRemoval(of: Self.rememberedVersion)
         let request = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: GuardService.name, queue: .main)
         submit(request, for: .look)
         Task {
@@ -67,9 +73,10 @@ final class ExtensionActivator: NSObject {
     /// Has the extension removed, whatever its version. The system asks for the
     /// password of an administrator.
     ///
-    /// - Parameter isRemembered: Whether this copy of the app should not install it
-    ///   again by itself, not even after it was opened again.
-    func remove(isRemembered: Bool) async -> ExtensionActivation.Removal {
+    /// After that this copy of the app does not install it again by itself, not even
+    /// when it is opened again. Otherwise it would come back at the next login, also
+    /// when a restart was still needed to get rid of it.
+    func remove() async -> ExtensionActivation.Removal {
         guard activation.bundledVersion != nil else {
             let removal = activation.removalHasFailed(.notFound)
             #log(.error, "removing the extension: \(String(describing: removal), privacy: .public)")
@@ -82,7 +89,7 @@ final class ExtensionActivator: NSObject {
                 submit(.deactivationRequest(forExtensionWithIdentifier: GuardService.name, queue: .main), for: .remove)
             }
         }
-        if isRemembered, let version = activation.removedVersion {
+        if let version = activation.removedVersion {
             UserDefaults.standard.set(version.description, forKey: Self.removedVersionKey)
         }
         return removal

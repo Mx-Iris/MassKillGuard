@@ -1,10 +1,11 @@
 #!/bin/zsh -f
 # Installs the app with its system extension and the command line in a macOS virtual machine, uses
-# them, updates them, and restarts the machine if asked.
+# them, updates them, and restarts the machine if asked. Or uninstalls what is installed there.
 #
 #   check-installation.zsh <user@host> [options]
 #
 #   --restart                    Also log out and restart the virtual machine.
+#   --uninstall                  Only uninstall, and check that nothing is left. Builds nothing.
 #   --scratch-path <path>        Where SwiftPM builds.
 #   --derived-data-path <path>   Where Xcode builds.
 #
@@ -12,7 +13,10 @@
 # screen. The first time, somebody has to allow the extension there: the script says so and waits for
 # ten minutes. After that macOS remembers it, also for later versions.
 #
-# The extension stays installed at the end, because removing it needs a password at the screen.
+# The extension stays installed at the end, because removing it needs a password at the screen. With
+# --uninstall somebody has to enter that: the script says when, and waits for ten minutes. Before
+# that it checks by itself that nothing is removed when the password dialog is closed. The version
+# that is installed has to be one of the same sources. Its settings and its log are gone afterwards.
 #
 # Exit status: 0 when all went well.
 
@@ -20,11 +24,18 @@ set -u
 label=local.mass-kill-guard
 program=/Library/PrivilegedHelperTools/$label
 service=/Library/LaunchDaemons/$label.plist
+link=/usr/local/bin/mass-kill-guard
 application=/Applications/MassKillGuard.app
+applicationIdentifier=com.JH.MassKillGuard
+preferences=Library/Preferences/$applicationIdentifier.plist
+right=com.JH.MassKillGuard.change
 extension=com.JH.MassKillGuard.Extension
 settings="/Library/Application Support/MassKillGuard/Configuration.json"
 log=/Library/Logs/MassKillGuard/events.jsonl
+data=(/var/db/mass-kill-guard ${settings:h} ${log:h})
 remoteDirectory=mass-kill-guard-installation
+# How many seconds somebody has to enter the password.
+passwordTime=600
 
 result=0
 expect() { # <description> <command> [<argument> ...]
@@ -113,17 +124,35 @@ nothingWasStopped() {
 }
 
 # The first version was a service of launchd with the command line as its program.
+registerEarlierService() {
+    local file=earlier-service.plist
+    plutil -create xml1 $file
+    plutil -insert Label -string $label $file
+    plutil -insert ProgramArguments -json "[\"$program\", \"daemon\"]" $file
+    plutil -insert RunAtLoad -bool true $file
+    plutil -insert KeepAlive -bool true $file
+    plutil -insert ProcessType -string Interactive $file
+    plutil -insert StandardOutPath -string ${log:h}/daemon.log $file
+    plutil -insert StandardErrorPath -string ${log:h}/daemon.log $file
+    sudo install -S -o root -g wheel -m 644 $file $service
+    sudo launchctl bootstrap system $service
+}
+
+removeEarlierService() {
+    sudo launchctl bootout system/$label 2> /dev/null
+    for attempt in {1..50}; do serviceIsKnown || break; sleep 0.1; done
+    sudo rm -f $service
+}
+
 stage-prepare() {
     [[ -e $settings ]] && cp $settings earlier-settings.json
     cp first/mass-kill-guard earlier-program
     codesign --force --sign - --entitlements first/MassKillGuardExtension.entitlements earlier-program 2> /dev/null || return 1
-    sudo launchctl bootout system/$label 2> /dev/null
-    for attempt in {1..50}; do serviceIsKnown || break; sleep 0.1; done
+    removeEarlierService
     for needed in ${program:h} /usr/local/bin ${log:h}; do [[ -d $needed ]] || sudo install -d -o root -g wheel -m 755 $needed; done
     sudo install -S -o root -g wheel -m 755 earlier-program $program
-    sudo install -S -o root -g wheel -m 644 local.mass-kill-guard.plist $service
-    sudo ln -sfh $program /usr/local/bin/mass-kill-guard
-    sudo launchctl bootstrap system $service
+    sudo ln -sfh $program $link
+    registerEarlierService
     sudo $program enforce > /dev/null
     print "{\"marker\":\"$(uuidgen)\"}" > marker
     sudo tee -a $log < marker > /dev/null
@@ -166,7 +195,208 @@ stage-restarted() { # <version>
     expect 'a mass kill is stopped after the restart' stopsMassKill
 }
 
+# MARK: - Uninstalling there
+
+extensionIsInstalled() { [[ $(extensionLines) == *'[activated'* || -n $(extensionProcess) ]]; }
+
+# As the user at the screen, who is also the one of this connection.
+askApp() { # <argument of the app> ...
+    sudo launchctl asuser $(id -u) sudo -n -u $(whoami) $application/Contents/MacOS/MassKillGuard "$@"
+}
+
+# What the system keeps about login items, for the app. A record can stay although it does nothing.
+loginItemIsRecorded() {
+    sudo sfltool dumpbtm 2> /dev/null | awk -v identifier=$applicationIdentifier '
+        /^ *#[0-9]+:/ { disposition = "" }
+        /^ *Disposition:/ { disposition = $0 }
+        /^ *Bundle Identifier:/ && $NF == identifier && disposition ~ /\[enabled/ { isFound = 1 }
+        END { exit !isFound }'
+}
+
+# The process that shows password dialogs.
+dialogProcess() { pgrep -x SecurityAgent; }
+
+closePasswordDialog() {
+    local process=$(dialogProcess)
+    # It ignores the usual signal.
+    [[ -z $process ]] || sudo kill -INT ${(f)process}
+    for attempt in {1..50}; do [[ -z $(dialogProcess) ]] && return 0; sleep 0.1; done
+    print "the password dialog is still open"
+    return 1
+}
+
+# Uninstalls without waiting for that, because somebody has to enter a password.
+beginUninstalling() {
+    rm -f uninstall.status
+    ( ./install.sh --uninstall; print $? > uninstall.status ) > uninstall.log 2>&1 < /dev/null &
+}
+
+uninstallingEnds() { # <seconds>
+    local deadline=$((SECONDS + $1))
+    until [[ -s uninstall.status ]]; do
+        (( SECONDS < deadline )) || { print "uninstalling has not ended within $1 seconds"; return 1; }
+        sleep 0.3
+    done
+}
+
+# This is not quite what the Cancel button does, but the system gives up its request all the same.
+cancelledUninstallingFails() {
+    beginUninstalling
+    for attempt in {1..300}; do [[ -n $(dialogProcess) || -s uninstall.status ]] && break; sleep 0.1; done
+    if [[ -z $(dialogProcess) ]]; then
+        print "no password dialog has come up"
+    elif closePasswordDialog && uninstallingEnds 60; then
+        [[ $(< uninstall.status) == 1 ]] && grep -q 'nothing was removed' uninstall.log && return 0
+        print "uninstalling has ended with $(< uninstall.status)"
+    fi
+    cat uninstall.log
+    return 1
+}
+
+uninstallingWorks() {
+    beginUninstalling
+    if ! uninstallingEnds $passwordTime; then
+        closePasswordDialog
+        uninstallingEnds 60
+        cat uninstall.log
+        return 1
+    fi
+    print "uninstalling has ended with $(< uninstall.status):"
+    cat uninstall.log
+    [[ $(< uninstall.status) == 0 ]]
+}
+
+# Everything that has to be gone later, so that a check that finds nothing means something.
+everythingIsThere() {
+    local loginItem=$(askApp --login-item status)
+    for item in $application $program $link $service $data $HOME/$preferences; do
+        [[ -e $item ]] || { print "there is no $item"; return 1; }
+    done
+    serviceIsKnown || { print "the earlier service is not registered"; return 1; }
+    [[ $loginItem == on ]] || { print "the app does not open at login: $loginItem"; return 1; }
+    security authorizationdb read $right > /dev/null 2>&1 || { print "there is no right $right"; return 1; }
+    defaults read $applicationIdentifier CheckMarker > /dev/null || return 1
+}
+
+extensionIsGone() {
+    extensionIsInstalled || return 0
+    extensionLines; extensionProcess
+    return 1
+}
+
+nothingRuns() { ! pgrep -fl "^($application|/Library/SystemExtensions/[^ ]*/$extension|$program)"; }
+
+noFileIsLeft() {
+    local left=()
+    for item in $application $program $link $service $data $HOME/$preferences; do
+        [[ ! -e $item && ! -L $item ]] || left+=($item)
+    done
+    [[ -z $left ]] || { print -l "these are left:" $left; return 1; }
+}
+
+rightIsGone() { ! security authorizationdb read $right 2> /dev/null; }
+defaultsAreGone() { ! defaults read $applicationIdentifier 2> /dev/null; }
+loginItemIsGone() { ! loginItemIsRecorded; }
+
+# Six programs that nobody misses. A copy of the same program at another place is another program.
+startTargets() {
+    mkdir -p targets
+    for number in {1..6}; do
+        cp /bin/sleep targets/target-$number
+        # Without a parent, as if somebody else had started them.
+        ( targets/target-$number 60 > /dev/null 2>&1 < /dev/null & )
+    done
+    for attempt in {1..50}; do (( $(targetCount) == 6 )) && return 0; sleep 0.1; done
+    print "only $(targetCount) of 6 programs have started"
+    return 1
+}
+targetCount() { pgrep -x 'target-[1-6]' | wc -l; }
+
+killsTargets() { # <exit status to expect> <how many programs to expect afterwards>
+    startTargets || return 1
+    pkill -x 'target-[1-6]'
+    local exitStatus=$? count
+    sleep 0.5
+    count=$(targetCount)
+    # One after the other with a signal that the guard does not care about.
+    for process in $(pgrep -x 'target-[1-6]'); do kill -USR1 $process; done
+    print "pkill has ended with $exitStatus, and $((count)) of 6 programs were left"
+    (( exitStatus == $1 && count == $2 ))
+}
+# Without the program that the other stages have for this, which has to be built.
+stopsPkill() { killsTargets 137 6; }
+letsPkillRun() { killsTargets 0 0; }
+
+stage-cancel() {
+    if [[ ! -d $application ]]; then
+        print "The app is not installed there. Run this without --uninstall first."
+        exit 1
+    fi
+    if ! extensionIsInstalled; then
+        print "SKIP  nothing is removed without the password: the extension is gone already, so nobody is asked"
+        exit 0
+    fi
+    if [[ -n $(dialogProcess) ]]; then
+        print "a password dialog was open and is closed"
+        closePasswordDialog || exit 1
+    fi
+    # What an ordinary installation does not always have. The finish needs to know how it was.
+    askApp --login-item status > earlier-login-item
+    askApp --login-item on > /dev/null
+    defaults write $applicationIdentifier CheckMarker -bool true
+    for attempt in {1..50}; do [[ -e $HOME/$preferences ]] && break; sleep 0.1; done
+    [[ -e $settings ]] || sudo mass-kill-guard observe > /dev/null
+    removeEarlierService
+    # It ends again and again as long as the extension is there.
+    registerEarlierService
+    if loginItemIsRecorded; then
+        touch login-item-is-recorded
+    else
+        print "SKIP  the login item is gone: it cannot be found in what sfltool prints"
+    fi
+
+    expect 'a mass kill is stopped' stopsPkill
+    expect 'everything is there that has to be gone later' everythingIsThere
+    (( result == 0 )) || return
+    expect 'uninstalling fails when the password dialog is closed' cancelledUninstallingFails
+    expect 'nothing was removed by that' everythingIsThere
+    expect 'the extension still runs' eval '[[ -n $(extensionProcess) ]] && mass-kill-guard status'
+    expect 'a mass kill is still stopped' stopsPkill
+}
+
+stage-uninstall() {
+    if extensionIsInstalled; then
+        print "NOW   enter the password on the screen of the virtual machine, where macOS asks for it in a moment."
+        print "      This waits for $((passwordTime / 60)) minutes."
+    fi
+    expect 'uninstalling works' uninstallingWorks
+    if [[ -s uninstall.status && $(< uninstall.status) == 3 ]]; then
+        print "Restart the virtual machine, and then run this again."
+    fi
+    (( result == 0 )) || return
+    expect 'no extension is active any more' extensionIsGone
+    expect 'nothing of it runs' nothingRuns
+    expect 'no file is left' noFileIsLeft
+    expect 'the earlier service is gone' serviceIsGone
+    expect 'the right is gone' rightIsGone
+    expect 'the defaults of the app are gone' defaultsAreGone
+    [[ -e login-item-is-recorded ]] && expect 'the login item is gone' loginItemIsGone
+    expect 'a mass kill goes ahead' letsPkillRun
+}
+
+# Puts back what the check has added, unless it is uninstalled.
+finishUninstalling() {
+    # Whoever waits for the password gives up then.
+    closePasswordDialog
+    [[ ! -e uninstall.log ]] || uninstallingEnds 30
+    [[ -d $application ]] || return
+    removeEarlierService
+    [[ $(< earlier-login-item) == off ]] && askApp --login-item off
+    defaults delete $applicationIdentifier CheckMarker
+}
+
 stage-finish() {
+    [[ -e earlier-login-item ]] && finishUninstalling
     if [[ -e earlier-settings.json ]]; then
         sudo install -S -o root -g wheel -m 644 earlier-settings.json $settings
     elif [[ -e marker ]]; then
@@ -186,17 +416,19 @@ fi
 
 repositoryDirectory=${0:A:h:h}
 packageDirectory=$repositoryDirectory/MassKillGuardPackage
-usage="usage: check-installation.zsh <user@host> [--restart] [--scratch-path <path>] [--derived-data-path <path>]"
+usage="usage: check-installation.zsh <user@host> [--restart | --uninstall] [--scratch-path <path>] [--derived-data-path <path>]"
 host=${1:?$usage}; shift
-restarts=false scratchPath=$packageDirectory/.build derivedDataPath=$repositoryDirectory/.build/DerivedData
+restarts=false uninstalls=false scratchPath=$packageDirectory/.build derivedDataPath=$repositoryDirectory/.build/DerivedData
 while (( $# )); do
     case $1 in
         --restart) restarts=true; shift ;;
+        --uninstall) uninstalls=true; shift ;;
         --scratch-path) scratchPath=${2:?$usage}; shift 2 ;;
         --derived-data-path) derivedDataPath=${2:?$usage}; shift 2 ;;
         *) print -u2 "unknown option: $1"; exit 64 ;;
     esac
 done
+if $restarts && $uninstalls; then print -u2 "--restart and --uninstall exclude each other"; exit 64; fi
 connection=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15)
 inside() { # <stage> [<argument> ...]
     ssh $connection $host "$remoteDirectory/check-installation.zsh --inside $*" || result=1
@@ -219,8 +451,24 @@ cleanUp() {
 trap cleanUp EXIT
 trap 'exit 1' INT TERM HUP
 
+sendPayload() {
+    ssh $connection $host "sudo rm -rf $remoteDirectory && mkdir $remoteDirectory" || exit 1
+    wasSent=true
+    tar -C $payload -cf - . | ssh $connection $host "tar -xf - -C $remoteDirectory" || exit 1
+}
+
 payload=$staging/payload
 mkdir $payload
+cp $repositoryDirectory/install.sh ${0:A} $payload/
+
+if $uninstalls; then
+    sendPayload
+    inside cancel
+    # Nobody should enter a password for something that has failed already.
+    (( result == 0 )) && inside uninstall
+    exit $result
+fi
+
 $repositoryDirectory/install.sh --build-only $payload/first --scratch-path $scratchPath --derived-data-path $derivedDataPath \
     > $staging/build.log 2>&1 || { tail -30 $staging/build.log; exit 1; }
 queue=()
@@ -228,7 +476,6 @@ queue=()
 $queue swift build --package-path $packageDirectory --scratch-path $scratchPath --configuration release --product mass-kill-guard-checks \
     > $staging/build.log 2>&1 || { tail -30 $staging/build.log; exit 1; }
 cp $(swift build --package-path $packageDirectory --scratch-path $scratchPath --configuration release --show-bin-path)/mass-kill-guard-checks $payload/
-cp $repositoryDirectory/{install.sh,local.mass-kill-guard.plist} ${0:A} $payload/
 
 # An update is the same app with a version that is one minute newer. It is signed where it is installed.
 firstVersion=$(plutil -extract CFBundleVersion raw $payload/first/MassKillGuard.app/Contents/Info.plist) || exit 1
@@ -238,9 +485,7 @@ for information in $payload/second/MassKillGuard.app/Contents{,/Library/SystemEx
     plutil -replace CFBundleVersion -string $secondVersion $information || exit 1
 done
 
-ssh $connection $host "sudo rm -rf $remoteDirectory && mkdir $remoteDirectory" || exit 1
-tar -C $payload -cf - . | ssh $connection $host "tar -xf - -C $remoteDirectory" || exit 1
-wasSent=true
+sendPayload
 
 inside prepare
 # Its output is shown while it runs, because it may tell somebody to do something.

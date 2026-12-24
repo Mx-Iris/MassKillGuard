@@ -97,6 +97,14 @@ public struct ExtensionActivation: Equatable, Sendable {
         removedVersion = nil
     }
 
+    /// Takes in what is remembered about a removal. Another process of the app can
+    /// have done it since this one was started.
+    ///
+    /// - Parameter version: `nil` when nothing is remembered, which changes nothing.
+    public mutating func recallRemoval(of version: ExtensionVersion?) {
+        removedVersion = version ?? removedVersion
+    }
+
     /// Takes in what the system has.
     ///
     /// - Returns: Whether to ask it to activate the bundled extension.

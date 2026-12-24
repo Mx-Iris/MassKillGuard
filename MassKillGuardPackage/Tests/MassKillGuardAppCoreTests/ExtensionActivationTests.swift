@@ -179,6 +179,29 @@ struct ExtensionActivationTests {
         #expect(next.removedVersion == nil)
     }
 
+    @Test("an app that runs already does not bring back what another process of it has removed")
+    func removedMeanwhile() throws {
+        var activation = try activation()
+        _ = try activation.needsActivation(given: [Copy(version: version("2026.1224.2105"), isEnabled: true)])
+        #expect(try activation.state == .active(version("2026.1224.2105")))
+
+        try activation.recallRemoval(of: version("2026.1224.2105"))
+        // This is how the system lists it until the next restart.
+        let isNeeded = try activation.needsActivation(given: [
+            Copy(version: version("2026.1224.2105"), isEnabled: true, isUninstalling: true),
+        ])
+        #expect(!isNeeded)
+        #expect(activation.state == .notInstalled)
+    }
+
+    @Test("without anything to recall, a removal is not forgotten")
+    func nothingToRecall() throws {
+        var activation = try activation()
+        _ = activation.removalHasFinished(needsRestart: true)
+        activation.recallRemoval(of: nil)
+        #expect(try activation.removedVersion == version("2026.1224.2105"))
+    }
+
     @Test("a newer copy of the app installs its extension although the one before was removed")
     func newerCopy() throws {
         var activation = try ExtensionActivation(bundledVersion: version("2026.1225.1"), removedVersion: version("2026.1224.2105"))
