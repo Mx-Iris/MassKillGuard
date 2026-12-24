@@ -37,6 +37,12 @@ struct SettingsChangeTests {
         ) == #"This changes the settings: no longer protect 1 command: "herdr server"; protect 1 more command: "'my program' run"."#)
     }
 
+    @Test("a command looks the same as in the settings window", arguments: [["my program", "run"], ["a,b", ""], ["it's"]])
+    func sameText(command: [String]) {
+        let text = description(to: KillPolicy(protectedCommands: [["herdr", "server"], command]))
+        #expect(text.contains("\"\(CommandText.text(of: command))\""))
+    }
+
     @Test("when nothing is left, that is said", arguments: [[], [[]]] as [[[String]]])
     func nothingLeft(commands: [[String]]) {
         #expect(description(to: KillPolicy(protectedCommands: commands))

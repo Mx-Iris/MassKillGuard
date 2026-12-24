@@ -1,6 +1,7 @@
 #!/bin/zsh -f
 # Checks the app in a macOS virtual machine: that it connects, that it shows what the guard does and
-# has done, that it comes back after a crash of the extension, that a long log does not slow it down,
+# has done, that nothing is allowed without the password, that the settings window follows the
+# settings, that it comes back after a crash of the extension, that a long log does not slow it down,
 # and that nothing depends on it.
 #
 #   check-app.zsh <user@host> [options]
@@ -20,7 +21,10 @@
 # The app says in the system log what it shows, and that is what this reads. How it looks is for
 # somebody to see: the pictures have no glass, and nobody clicks on anything.
 #
-# At the end the settings and a pause are as they were, and the app is open.
+# Nobody can enter the password here either. The check opens the password dialog and then ends the
+# process that shows it, so somebody at the screen sees it come and go.
+#
+# At the end the settings and a pause are as they were, no password dialog is open, and the app is.
 #
 # Exit status: 0 when all went well.
 
@@ -29,6 +33,7 @@ application=/Applications/MassKillGuard.app
 extension=com.JH.MassKillGuard.Extension
 settings="/Library/Application Support/MassKillGuard/Configuration.json"
 pause=/var/db/mass-kill-guard/pause
+pass=/var/db/mass-kill-guard/pass
 remoteDirectory=mass-kill-guard-app-check
 
 # MARK: - What runs in the virtual machine
@@ -100,6 +105,58 @@ quitApp() {
     return 1
 }
 
+# The process that shows password dialogs.
+dialogProcess() { pgrep -x SecurityAgent; }
+
+closePasswordDialog() {
+    local process=$(dialogProcess)
+    # It ignores the usual signal.
+    [[ -z $process ]] || sudo kill -INT ${(f)process}
+    for attempt in {1..50}; do [[ -z $(dialogProcess) ]] && return 0; sleep 0.1; done
+    print "the password dialog is still open"
+    return 1
+}
+
+appAsksForPassword() {
+    quitApp && openApp --allow-next-kill || return 1
+    waitFor 'app: request=allow waiting' 30 || return 1
+    for attempt in {1..100}; do [[ -n $(dialogProcess) ]] && return 0; sleep 0.1; done
+    print "no password dialog has come up within ten seconds"
+    return 1
+}
+
+# This is not quite what the Cancel button does. The system reports that as cancelled, and the app
+# says nothing then. When the process of the dialog is gone it reports an internal error, which is
+# -60008, and the app has to say that the password could not be checked.
+nothingIsAllowedWithoutPassword() {
+    closePasswordDialog || return 1
+    waitFor 'app: request=allow outcome=*' 20 || return 1
+    print -r -- "the app has got: ${matchText#app: request=allow }" | tee refusal
+    if sudo test -e $pass; then print "the next mass kill is allowed"; return 1; fi
+    [[ $matchText == *outcome=cancelled* || $matchText == *outcome=not-authorized*-60008* ]]
+}
+
+permissionShows() {
+    sudo mass-kill-guard allow && waitFor 'app: next-kill=allowed'
+}
+
+# Long before the minute is over.
+usedPermissionIsGone() {
+    pkill -x 'target-[1-6]'
+    local exitStatus=$?
+    waitFor 'app: next-kill=stopped' 10 || return 1
+    print "pkill ended with $exitStatus, and $(targetCount) of 6 programs are left"
+    (( exitStatus == 0 && $(targetCount) == 0 ))
+}
+
+settingsWindowFollows() {
+    quitApp && openApp --show-settings || return 1
+    waitFor 'app: settings-window=shown' 30 || return 1
+    waitFor 'app: settings signals=enforce programs=* edited=false' || return 1
+    sudo mass-kill-guard observe && waitFor 'app: settings signals=observe programs=* edited=false' || return 1
+    sudo mass-kill-guard enforce && waitFor 'app: settings signals=enforce programs=* edited=false'
+}
+
 # After a crash the app either never said that the extension is away, because it was back that soon,
 # or said so within five seconds.
 crashShowsInTime() {
@@ -130,7 +187,7 @@ crashShowsInTime() {
 
 # Six programs that nobody misses. A copy of the same program at another place is another program.
 startTargets() {
-    mkdir targets
+    mkdir -p targets
     for number in {1..6}; do
         cp /bin/sleep targets/target-$number
         # Without a parent, as if somebody else had started them.
@@ -194,21 +251,41 @@ draw() { # <argument of the app>
     sudo launchctl asuser $(id -u) sudo -n -u $(whoami) $application/Contents/MacOS/MassKillGuard $1 $PWD/pictures
 }
 
+menuHas() { # <state> <regular expression for a line>
+    grep -qE "^ *$2\$" pictures/menu-$1.txt && return 0
+    print "nothing like '$2' in the menu $1:"
+    cat pictures/menu-$1.txt
+    return 1
+}
+
 interfaceIsDrawn() {
     mkdir pictures
     draw --render-interface && draw --render-log || return 1
-    for state in protecting observing paused not-running not-running-events launch-event signal-event long-command no-matches; do
+    for state in protecting observing paused allowed waiting not-running not-running-events launch-event signal-event long-command no-matches; do
         for needed in window-$state-{light,dark}.png menu-$state.txt; do
             [[ -s pictures/$needed ]] || { print "there is no $needed"; return 1; }
         done
     done
+    for state in unchanged changed invalid changed-elsewhere broken-file not-running waiting; do
+        for needed in settings-$state-{light,dark}.png; do
+            [[ -s pictures/$needed ]] || { print "there is no $needed"; return 1; }
+        done
+    done
     [[ -s pictures/log-light.png ]] || { print "there is no picture of the real log"; return 1; }
+    menuHas protecting 'Allow Next Mass Kill…' && menuHas protecting '15 Minutes…' && menuHas paused Resume \
+        && menuHas allowed 'Next mass kill: allowed until .*' && menuHas waiting 'Waiting for the password….*' \
+        && menuHas waiting 'Allow Next Mass Kill… *\(disabled\)' || return 1
+    if menuHas not-running 'Allow Next.*' > /dev/null; then print "something can be allowed without a guard"; return 1; fi
     # An item that can be chosen and does nothing.
     ! grep -F '(does nothing)' pictures/menu-*.txt
 }
 
 restore() {
     endTargets
+    quitApp
+    closePasswordDialog
+    # Whatever a check has allowed must not be left for anybody else.
+    sudo rm -f $pass
     for file in $settings $pause; do
         if [[ -e saved-${file:t} ]]; then
             sudo cp -p saved-${file:t} new-${file:t} && sudo mv new-${file:t} $file
@@ -216,7 +293,7 @@ restore() {
             sudo rm -f $file
         fi
     done
-    [[ -n $(appProcess) ]] || openApp
+    openApp
     cd && sudo rm -rf $remoteDirectory
 }
 
@@ -239,6 +316,12 @@ if [[ ${1:-} == --inside ]]; then
 
     print "checking version $version"
     quitApp
+    if [[ -n $(dialogProcess) ]]; then
+        print "a password dialog was open and is closed"
+        closePasswordDialog || exit 1
+    fi
+    # One that has run out leaves its file.
+    sudo rm -f $pass
     sudo mass-kill-guard resume > /dev/null
     sudo mass-kill-guard observe > /dev/null
     openApp
@@ -249,10 +332,17 @@ if [[ ${1:-} == --inside ]]; then
     expect 'it shows the end of a pause' shows protecting resume
     expect 'it shows a short pause' shows paused pause --for 3
     expect 'it shows that this one is over by itself' waitFor "app: state=protecting build=$version"
+    expect 'it asks for the password to allow the next mass kill' appAsksForPassword
+    expect 'without the password nothing is allowed, and nobody waits any longer' nothingIsAllowedWithoutPassword
+    [[ -e refusal ]] && sed 's/^/      /' refusal
+    expect 'an open settings window follows the command line' settingsWindowFollows
     expect 'it connects again after a crash of the extension, and says in time that it was away' crashShowsInTime
     [[ -e absence ]] && sed 's/^/      /' absence
     expect 'six programs run' startTargets
     expect 'a mass kill is stopped, and the app hears of it' eventReachesApp
+    expect 'a permission from the command line shows' permissionShows
+    expect 'the next mass kill goes ahead, and at once nothing is allowed any more' usedPermissionIsGone
+    expect 'the six programs run again' startTargets
     expect 'the window shows it in the list without being told to' windowShowsNewEvent
     expect 'with twenty megabytes of events the window opens within a second or so' largeLogOpensInTime
     [[ -e opening ]] && sed 's/^/      /' opening

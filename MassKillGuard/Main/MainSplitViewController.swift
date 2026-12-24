@@ -14,13 +14,15 @@ final class MainSplitViewController: XiblessSplitViewController {
     /// - Parameter perform: Does what the button of a step says.
     init(
         guardModel: GuardModel, setupModel: SetupModel, eventListModel: EventListModel, windowModel: MainWindowModel,
-        perform: @escaping (SetupModel.Step.Action) -> Void
+        requestPresenter: RequestPresenter, perform: @escaping (SetupModel.Step.Action) -> Void
     ) {
         self.guardModel = guardModel
         self.setupModel = setupModel
         eventListViewController = EventListViewController(guardModel: guardModel, eventListModel: eventListModel)
         eventDetailViewController = EventDetailViewController(eventListModel: eventListModel)
-        guardStatusView = GuardStatusView(guardModel: guardModel, windowModel: windowModel)
+        guardStatusView = GuardStatusView(
+            guardModel: guardModel, windowModel: windowModel, requestPresenter: requestPresenter
+        )
         stepView = SetupStepView(perform: perform)
         super.init()
     }

@@ -23,6 +23,7 @@ final class ModelFixture {
     nonisolated static let start = Date(timeIntervalSince1970: 1_800_014_400)
     let log: LogFixture
     let model: GuardModel
+    let authorizations = FakeAuthorizations()
     private let opener: Opener
 
     /// Opens the next connection.
@@ -37,7 +38,8 @@ final class ModelFixture {
         log = try LogFixture()
         model = GuardModel(
             connection: GuardConnection(clock: clock) { opener.open() },
-            eventStore: EventStore(url: log.url), clock: clock,
+            eventStore: EventStore(url: log.url),
+            makeAuthorization: { [authorizations] () throws(GuardServiceError) in try authorizations.make() }, clock: clock,
             now: { [clock] in Self.start + clock.elapsedTime / .seconds(1) },
             locale: Locale(identifier: "en_GB"), timeZone: .gmt
         )
@@ -103,6 +105,63 @@ struct GuardModelTests {
         #expect(fixture.model.state == .paused(until: ModelFixture.start + 900))
         fixture.clock.advance(by: .seconds(2))
         #expect(await eventually { fixture.model.state == .protecting })
+    }
+
+    @Test("the permission for a mass kill shows until its time is over, even if the extension does not say so")
+    func endOfPermission() async throws {
+        let fake = FakeExtension(status: .fixture(nextKillAllowedUntil: ModelFixture.start + 60))
+        let fixture = try ModelFixture(open: fake.connection)
+        fixture.model.start()
+        #expect(await eventually { fixture.model.nextKillAllowedUntil == ModelFixture.start + 60 })
+        #expect(fixture.model.state == .protecting)
+        #expect(fixture.model.remarks == ["Next mass kill: allowed until 12:01:00"])
+        #expect(await eventually { fixture.clock.remainingTimes.contains { $0 > .seconds(59) } })
+        fixture.clock.advance(by: .seconds(59))
+        #expect(fixture.model.nextKillAllowedUntil != nil)
+        fixture.clock.advance(by: .seconds(2))
+        #expect(await eventually { fixture.model.nextKillAllowedUntil == nil })
+        #expect(fixture.model.remarks.isEmpty)
+        #expect(fixture.model.state == .protecting)
+    }
+
+    @Test("a permission that a mass kill has used does not show any more")
+    func usedPermission() async throws {
+        let fake = FakeExtension(status: .fixture(nextKillAllowedUntil: ModelFixture.start + 60))
+        let fixture = try ModelFixture(open: fake.connection)
+        fixture.model.start()
+        #expect(await eventually { fixture.model.nextKillAllowedUntil != nil })
+        try fake.push(.fixture(revision: 2))
+        #expect(await eventually { fixture.model.nextKillAllowedUntil == nil })
+        #expect(fixture.clock.elapsedTime == .zero)
+    }
+
+    @Test("during a pause both ends are on time")
+    func permissionDuringPause() async throws {
+        let fake = FakeExtension(status: .fixture(
+            pausedUntil: ModelFixture.start + 900, nextKillAllowedUntil: ModelFixture.start + 60
+        ))
+        let fixture = try ModelFixture(open: fake.connection)
+        fixture.model.start()
+        #expect(await eventually { fixture.model.nextKillAllowedUntil != nil })
+        #expect(await eventually { fixture.clock.remainingTimes.contains { $0 > .seconds(59) && $0 < .seconds(61) } })
+        fixture.clock.advance(by: .seconds(61))
+        #expect(await eventually { fixture.model.nextKillAllowedUntil == nil })
+        #expect(fixture.model.state == .paused(until: ModelFixture.start + 900))
+        #expect(await eventually { fixture.clock.remainingTimes.contains { $0 > .seconds(800) } })
+        fixture.clock.advance(by: .seconds(840))
+        #expect(await eventually { fixture.model.state == .protecting })
+    }
+
+    @Test("once the extension was removed, nobody waits for it to come back")
+    func removal() async throws {
+        let fake = FakeExtension(status: .fixture(nextKillAllowedUntil: ModelFixture.start + 60))
+        let fixture = try ModelFixture(open: fake.connection)
+        fixture.model.start()
+        #expect(await eventually { fixture.model.state == .protecting })
+        fixture.model.extensionWasRemoved()
+        #expect(fixture.model.state == .notRunning)
+        #expect(fixture.model.nextKillAllowedUntil == nil)
+        #expect(fixture.clock.elapsedTime == .zero)
     }
 
     @Test("a short absence does not show")

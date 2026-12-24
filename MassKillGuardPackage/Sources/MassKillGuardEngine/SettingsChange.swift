@@ -16,9 +16,7 @@ struct SettingsChange: CustomStringConvertible {
     var new: GuardConfiguration
 
     var description: String {
-        let commands = Self.difference(from: Self.commands(of: old), to: Self.commands(of: new)) { command in
-            command.map { $0.isEmpty || $0.contains(" ") ? "'\($0)'" : $0 }.joined(separator: " ")
-        }
+        let commands = Self.difference(from: Self.commands(of: old), to: Self.commands(of: new)) { CommandText.text(of: $0) }
         let agents = Self.difference(from: Self.agents(of: old), to: Self.agents(of: new)) { $0 }
         let changes: [String?] = [
             // What is not protected any more comes first: nothing can push it

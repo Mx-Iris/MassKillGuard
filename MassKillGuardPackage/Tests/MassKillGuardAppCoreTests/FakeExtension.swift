@@ -5,12 +5,24 @@ import TestingSupport
 
 /// Stands in for the extension, at a service that only this test knows.
 final class FakeExtension: NSObject, NSXPCListenerDelegate, GuardServiceProtocol, Sendable {
+    /// A request that needs the password, with the authorization that came along.
+    enum ReceivedRequest: Equatable, Sendable {
+        case allowNextKill(seconds: Int, authorization: Data)
+        case pause(seconds: Int, authorization: Data)
+        case apply(GuardConfiguration, authorization: Data)
+    }
+
     private struct State: Sendable {
         var status: GuardStatus
         var isAnswering: Bool
         /// A question that is thrown away would tell the app that no answer comes.
         var questions: [@Sendable (Data) -> Void] = []
+        var isAskingForPassword = false
+        /// What waits for the password. Gets why it is not done, if it is not.
+        var requests: [@Sendable (GuardServiceError?) -> Void] = []
     }
+
+    let requests = Recorder<ReceivedRequest>()
 
     /// What the app has answered to events.
     let answers = Recorder<Bool>()
@@ -50,6 +62,22 @@ final class FakeExtension: NSObject, NSXPCListenerDelegate, GuardServiceProtocol
             return (state.questions, state.status)
         }
         questions.forEach { $0(Self.encode(status)) }
+    }
+
+    /// Lets every request wait from now on, as while the password dialog is open.
+    func askForPassword() {
+        state.withLock { $0.isAskingForPassword = true }
+    }
+
+    /// Closes the password dialog of all requests that wait.
+    ///
+    /// - Parameter failure: `nil` when the password was right.
+    func finishRequests(with failure: GuardServiceError? = nil) {
+        let requests = state.withLock { state in
+            defer { state.requests = [] }
+            return state.requests
+        }
+        requests.forEach { $0(failure) }
     }
 
     /// Ends all connections, as a crash does.
@@ -113,28 +141,63 @@ final class FakeExtension: NSObject, NSXPCListenerDelegate, GuardServiceProtocol
     }
 
     func allowNextKill(within seconds: Int, authorization: Data, reply: @escaping @Sendable ((any Error)?) -> Void) {
-        reply(nil)
+        take(in: .allowNextKill(seconds: seconds, authorization: authorization), reply: reply) { status in
+            status.nextKillAllowedUntil = ModelFixture.start + Double(seconds)
+        }
     }
 
     func pause(for seconds: Int, authorization: Data, reply: @escaping @Sendable ((any Error)?) -> Void) {
-        reply(nil)
+        take(in: .pause(seconds: seconds, authorization: authorization), reply: reply) { status in
+            status.pausedUntil = ModelFixture.start + Double(seconds)
+        }
     }
 
     func apply(_ configuration: Data, authorization: Data, reply: @escaping @Sendable ((any Error)?) -> Void) {
-        reply(nil)
+        guard let configuration = try? GuardService.decode(GuardConfiguration.self, from: configuration) else {
+            reply(GuardServiceError(.invalidRequest, "The settings cannot be understood.").transferable)
+            return
+        }
+        take(in: .apply(configuration, authorization: authorization), reply: reply) { $0.configuration = configuration }
+    }
+
+    /// - Parameter change: What the request does once the password was right. Nobody
+    ///   is told but whoever asks for the status.
+    private func take(
+        in request: ReceivedRequest, reply: @escaping @Sendable ((any Error)?) -> Void,
+        change: @escaping @Sendable (inout GuardStatus) -> Void
+    ) {
+        requests.add(request)
+        let finish: @Sendable (GuardServiceError?) -> Void = { [state] failure in
+            if failure == nil {
+                state.withLock { state in
+                    change(&state.status)
+                    state.status.revision += 1
+                }
+            }
+            reply(failure?.transferable)
+        }
+        let isWaiting = state.withLock { state in
+            if state.isAskingForPassword {
+                state.requests.append(finish)
+            }
+            return state.isAskingForPassword
+        }
+        if !isWaiting {
+            finish(nil)
+        }
     }
 }
 
 extension GuardStatus {
     static func fixture(
         build: String = "2026.1224.2105", mode: GuardConfiguration.SignalMode = .enforce, problem: String? = nil,
-        pausedUntil: Date? = nil, revision: Int = 1
+        pausedUntil: Date? = nil, nextKillAllowedUntil: Date? = nil, revision: Int = 1
     ) -> GuardStatus {
         var configuration = GuardConfiguration()
         configuration.signalMode = mode
         return GuardStatus(
             build: build, startDate: Date(timeIntervalSince1970: 0), configuration: configuration, configurationProblem: problem,
-            pausedUntil: pausedUntil, revision: revision
+            pausedUntil: pausedUntil, nextKillAllowedUntil: nextKillAllowedUntil, revision: revision
         )
     }
 }

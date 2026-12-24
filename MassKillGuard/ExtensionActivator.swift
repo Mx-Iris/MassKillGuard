@@ -18,6 +18,8 @@ final class ExtensionActivator: NSObject {
 
     /// How long the system has to tell which extensions there are.
     private static let lookTime = Duration.seconds(5)
+    /// Where the version is kept that the user has removed.
+    private static let removedVersionKey = "RemovedExtensionVersion"
 
     /// How far the extension has come.
     private(set) var activation: ExtensionActivation
@@ -29,12 +31,23 @@ final class ExtensionActivator: NSObject {
     override init() {
         let folder = Bundle.main.bundleURL.appending(path: "Contents/Library/SystemExtensions/\(GuardService.name).systemextension")
         let version = Bundle(url: folder)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        activation = ExtensionActivation(bundledVersion: version.flatMap(ExtensionVersion.init))
+        let removedVersion = UserDefaults.standard.string(forKey: Self.removedVersionKey)
+        activation = ExtensionActivation(
+            bundledVersion: version.flatMap(ExtensionVersion.init), removedVersion: removedVersion.flatMap(ExtensionVersion.init)
+        )
         super.init()
     }
 
+    /// Has the extension activated because the user wants it, even if they have
+    /// removed it before.
+    func install() {
+        activation.forgetRemoval()
+        UserDefaults.standard.removeObject(forKey: Self.removedVersionKey)
+        activateIfNeeded()
+    }
+
     /// Has the extension of this app activated, unless the system has it or a
-    /// newer one already.
+    /// newer one already, or the user has removed it.
     func activateIfNeeded() {
         guard let version = activation.bundledVersion else {
             #log(.default, "this app has no extension to activate")
@@ -53,18 +66,26 @@ final class ExtensionActivator: NSObject {
 
     /// Has the extension removed, whatever its version. The system asks for the
     /// password of an administrator.
-    func remove() async -> ExtensionActivation.Removal {
+    ///
+    /// - Parameter isRemembered: Whether this copy of the app should not install it
+    ///   again by itself, not even after it was opened again.
+    func remove(isRemembered: Bool) async -> ExtensionActivation.Removal {
         guard activation.bundledVersion != nil else {
             let removal = activation.removalHasFailed(.notFound)
             #log(.error, "removing the extension: \(String(describing: removal), privacy: .public)")
             return removal
         }
-        return await withCheckedContinuation { continuation in
+        let removal = await withCheckedContinuation { continuation in
             removalContinuations.append(continuation)
             if removalContinuations.count == 1 {
+                activation.removalHasBegun()
                 submit(.deactivationRequest(forExtensionWithIdentifier: GuardService.name, queue: .main), for: .remove)
             }
         }
+        if isRemembered, let version = activation.removedVersion {
+            UserDefaults.standard.set(version.description, forKey: Self.removedVersionKey)
+        }
+        return removal
     }
 
     // MARK: - Requests
@@ -88,8 +109,11 @@ final class ExtensionActivator: NSObject {
 
     private func activateWithoutKnowing(_ reason: String) {
         #log(.error, "cannot tell which extensions there are: \(reason, privacy: .public)")
-        activation.activatesWithoutKnowing()
-        activate()
+        let needsActivation = activation.activatesWithoutKnowing()
+        logState()
+        if needsActivation {
+            activate()
+        }
     }
 
     private func finishRemoval(_ removal: ExtensionActivation.Removal) {
@@ -185,6 +209,7 @@ extension ExtensionActivator: OSSystemExtensionRequestDelegate {
         switch (error as? OSSystemExtensionError)?.code {
         case .extensionNotFound: .notFound
         case .requestCanceled: .cancelled
+        case .authorizationRequired: .other(reason: "The password of an administrator was not entered.")
         default: .other(reason: error.localizedDescription)
         }
     }

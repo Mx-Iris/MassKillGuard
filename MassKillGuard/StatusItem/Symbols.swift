@@ -4,9 +4,11 @@ import MassKillGuardApp
 /// How a state looks, in the menu bar and in the window.
 extension GuardModel.State? {
     /// Shapes that can be told apart without any colour. A full shield protects,
-    /// half a shield only in part, a crossed out one not at all.
-    private var symbolName: String {
+    /// half a shield only in part, a crossed out one not at all. One with an
+    /// exclamation mark lets the next mass kill through.
+    private func symbolName(isNextKillAllowed: Bool) -> String {
         switch self {
+        case .protecting where isNextKillAllowed, .observing where isNextKillAllowed: "exclamationmark.shield.fill"
         case .protecting: "checkmark.shield.fill"
         case .observing: "shield.lefthalf.filled"
         case .paused: "pause.circle"
@@ -15,8 +17,9 @@ extension GuardModel.State? {
         }
     }
 
-    var color: NSColor {
+    func color(isNextKillAllowed: Bool) -> NSColor {
         switch self {
+        case .protecting where isNextKillAllowed, .observing where isNextKillAllowed: .systemOrange
         case .protecting: .systemGreen
         case .observing: .systemBlue
         case .paused: .systemOrange
@@ -25,10 +28,12 @@ extension GuardModel.State? {
         }
     }
 
-    /// - Parameter description: What VoiceOver says.
-    func image(description: String) -> NSImage? {
+    /// - Parameters:
+    ///   - isNextKillAllowed: Whether one mass kill goes ahead now.
+    ///   - description: What VoiceOver says.
+    func image(isNextKillAllowed: Bool, description: String) -> NSImage? {
         // An image of a symbol is a template, so the menu bar gives it its colour.
-        NSImage(systemSymbolName: symbolName, accessibilityDescription: description)
+        NSImage(systemSymbolName: symbolName(isNextKillAllowed: isNextKillAllowed), accessibilityDescription: description)
     }
 }
 

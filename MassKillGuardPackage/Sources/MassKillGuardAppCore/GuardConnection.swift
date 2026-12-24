@@ -106,25 +106,93 @@ public final class GuardConnection {
         connect()
     }
 
+    // MARK: - Requests
+
     /// Ends a pause.
     public func resumeGuard() async throws(GuardServiceError) {
+        try await send { service, reply in service.resume(reply: reply) }
+    }
+
+    /// Has the extension ask for the password and then do something. Returns once
+    /// it is done and `onChange` has got the status that has come of it.
+    ///
+    /// - Parameter authorization: What a `RequestAuthorization` says. That has to
+    ///   exist until this returns.
+    /// - Throws: Also when the extension goes away meanwhile.
+    func perform(_ request: GuardRequest, authorization: Data) async throws(GuardServiceError) {
+        switch request {
+        case .allowNextKill:
+            try await send { service, reply in
+                service.allowNextKill(within: GuardRequest.allowanceSeconds, authorization: authorization, reply: reply)
+            }
+        case .pause(let length):
+            try await send { service, reply in
+                service.pause(for: length.seconds, authorization: authorization, reply: reply)
+            }
+        case .apply(let configuration):
+            guard let data = try? GuardService.encode(configuration) else {
+                throw GuardServiceError(.invalidRequest, "These settings cannot be saved.")
+            }
+            try await send { service, reply in service.apply(data, authorization: authorization, reply: reply) }
+        }
+    }
+
+    private func send(
+        _ message: (any GuardServiceProtocol, @escaping @Sendable ((any Error)?) -> Void) -> Void
+    ) async throws(GuardServiceError) {
         guard let connection, lastRevision != nil else {
             throw GuardServiceError(.unreachable, "The extension does not answer.")
         }
+        // Either the reply or the error comes, also when the connection ends.
         let failure: GuardServiceError? = await withCheckedContinuation { continuation in
             let proxy = connection.remoteObjectProxyWithErrorHandler { @Sendable error in
-                continuation.resume(returning: GuardServiceError(received: error))
+                continuation.resume(returning: Self.failure(withoutReply: error))
             }
             guard let service = proxy as? any GuardServiceProtocol else {
                 continuation.resume(returning: GuardServiceError(.unreachable, "The extension does not answer."))
                 return
             }
-            service.resume { error in
+            message(service) { error in
                 continuation.resume(returning: error.map { GuardServiceError(received: $0) })
             }
         }
         if let failure {
             throw failure
+        }
+        await refreshStatus()
+    }
+
+    /// What it means when a message was sent and no reply comes.
+    private nonisolated static func failure(withoutReply error: any Error) -> GuardServiceError {
+        let failure = GuardServiceError(received: error)
+        guard failure.code == .unreachable else {
+            return failure
+        }
+        // Nobody can close its password dialog.
+        return GuardServiceError(
+            .unreachable, "The extension went away before it has replied. A password dialog that is still open does nothing any more."
+        )
+    }
+
+    /// Asks for the status once more, because the message about a change can come
+    /// later than the reply to whoever has asked for it.
+    private func refreshStatus() async {
+        guard let connection else {
+            return
+        }
+        let identifier = connectionIdentifier
+        let status: GuardStatus? = await withCheckedContinuation { continuation in
+            let proxy = connection.remoteObjectProxyWithErrorHandler { @Sendable _ in continuation.resume(returning: nil) }
+            guard let service = proxy as? any GuardServiceProtocol else {
+                continuation.resume(returning: nil)
+                return
+            }
+            service.status { data in
+                continuation.resume(returning: Observer.decode(GuardStatus.self, from: data))
+            }
+        }
+        if let status {
+            take(in: .status(status), from: identifier)
         }
     }
 

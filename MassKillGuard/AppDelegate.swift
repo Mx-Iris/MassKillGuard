@@ -18,10 +18,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shows the events of the log that follows instead of those of this Mac, and
     /// opens the window at once. For checks.
     private static let logArgument = "--show-log"
+    /// Asks to let the next mass kill go ahead, as the menu does, as soon as the
+    /// extension answers. For checks.
+    private static let allowanceArgument = "--allow-next-kill"
+    /// Opens the settings at once. For checks.
+    private static let settingsArgument = "--show-settings"
 
     private let extensionActivator = ExtensionActivator()
     private let eventStore = EventStore(url: AppDelegate.logURL)
-    private lazy var guardModel = GuardModel(connection: GuardConnection(), eventStore: eventStore)
+    private lazy var guardModel = GuardModel(
+        connection: GuardConnection(), eventStore: eventStore, makeAuthorization: AuthorizationRequester.makeAuthorization
+    )
+    private lazy var requestPresenter = RequestPresenter(guardModel: guardModel)
     private lazy var eventListModel = EventListModel(store: eventStore)
     private lazy var windowModel = MainWindowModel(guardModel: guardModel)
     private lazy var setupModel = SetupModel(guardModel: guardModel) { [extensionActivator] in extensionActivator.activation }
@@ -29,8 +37,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `nil` unless the app was started to be used.
     private var statusItemController: StatusItemController?
     private lazy var mainWindowController = MainWindowController(
-        guardModel: guardModel, setupModel: setupModel, eventListModel: eventListModel, windowModel: windowModel
+        guardModel: guardModel, setupModel: setupModel, eventListModel: eventListModel, windowModel: windowModel,
+        requestPresenter: requestPresenter
     ) { [unowned self] in perform($0) }
+    private lazy var settingsCoordinator = SettingsCoordinator(
+        guardModel: guardModel, extensionActivator: extensionActivator
+    ) { [unowned self] in showSetup() }
 
     static func main() {
         let delegate = AppDelegate()
@@ -63,8 +75,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The user may come back from System Settings.
         if statusItemController != nil {
             notificationPermissionController.refresh()
+            settingsCoordinator.refresh()
             guardModel.lookForExtension()
         }
+    }
+
+    func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
+        // Nobody can close the password dialog, and it would do nothing any more.
+        // Whoever logs out loses it anyway.
+        guard guardModel.pendingRequest != nil, !Self.isEndedBySystem else {
+            return .terminateNow
+        }
+        let alert = NSAlert()
+        alert.messageText = "A password dialog is still open"
+        alert.informativeText = """
+        It stays open when you quit, but entering the password does nothing then. Answer or close it first, or quit and close \
+        it afterwards.
+        """
+        var quitsAnyway = false
+        alert.addAction(NSAlertAction(title: "Quit Anyway", style: .default) { _ in quitsAnyway = true })
+        alert.addAction(NSAlertAction(title: "Cancel", style: .cancel, handler: nil))
+        NSApp.activate()
+        alert.runModal()
+        return quitsAnyway ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -77,19 +110,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startInterface(isLaunchedAtLogin: Bool) {
         // The app has no menu bar, but its windows need the shortcuts.
         NSApp.mainMenu = MainMenu.menu {
-            MainMenu.application { $0.remove(.Application.settings) }
+            MainMenu.application { $0.item(for: .Application.settings)?.action(#selector(showSettings)) }
             MainMenu.file { MainMenu.File.close() }
             MainMenu.edit {
+                MainMenu.Edit.undo()
+                MainMenu.Edit.redo()
+                NSMenuItem.separator()
+                MainMenu.Edit.cut()
                 MainMenu.Edit.copy()
+                MainMenu.Edit.paste()
                 MainMenu.Edit.selectAll()
             }
             MainMenu.window()
         }
-        let statusItemController = StatusItemController(guardModel: guardModel, actions: StatusItemController.Actions(
+        let requestMenu = RequestMenu(guardModel: guardModel, presenter: requestPresenter)
+        let actions = StatusItemController.Actions(
             showEvents: { [unowned self] in showEvents() },
             showEvent: { [unowned self] in showEvent($0) },
-            showSetup: { [unowned self] in showSetup() }
-        ))
+            showSetup: { [unowned self] in showSetup() },
+            showSettings: { [unowned self] in showSettings() }
+        )
+        let statusItemController = StatusItemController(guardModel: guardModel, requestMenu: requestMenu, actions: actions)
         statusItemController.install()
         self.statusItemController = statusItemController
 
@@ -105,8 +146,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if Self.value(of: Self.logArgument) != nil {
             showEvents()
+        } else if CommandLine.arguments.contains(Self.settingsArgument) {
+            showSettings()
         } else if !isLaunchedAtLogin {
             showSetupIfNeeded()
+        }
+        if CommandLine.arguments.contains(Self.allowanceArgument) {
+            allowNextKillOnceConnected()
+        }
+    }
+
+    private func allowNextKillOnceConnected() {
+        var isDone = false
+        observe { [unowned self] in
+            guard !isDone, guardModel.status != nil else {
+                return
+            }
+            isDone = true
+            requestPresenter.allowNextKill()
         }
     }
 
@@ -144,6 +201,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showMainWindow()
     }
 
+    @objc private func showSettings() {
+        settingsCoordinator.showWindow()
+    }
+
     private func showMainWindow() {
         // Somebody can have turned the extension off since the system was asked.
         if guardModel.state == .notRunning, case .active = extensionActivator.activation.state {
@@ -157,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func perform(_ action: SetupModel.Step.Action) {
         switch action {
         case .installExtension, .tryAgain:
-            extensionActivator.activateIfNeeded()
+            extensionActivator.install()
         case .openExtensionSettings:
             SystemSettings.openExtensions()
         case .requestNotifications:
@@ -165,6 +226,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .openNotificationSettings:
             SystemSettings.openNotifications()
         }
+    }
+
+    /// Whether the app ends because the user logs out, or the Mac restarts or shuts
+    /// down.
+    private static var isEndedBySystem: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == kAEQuitApplication else {
+            return false
+        }
+        let keyword = AEKeyword(kAEQuitReason)
+        return (event.attributeDescriptor(forKeyword: keyword) ?? event.paramDescriptor(forKeyword: keyword)) != nil
     }
 
     /// Whether the system has opened the app because the user has logged in.
@@ -190,7 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - For scripts
 
     private func removeExtensionAndExit() async {
-        let removal = await extensionActivator.remove()
+        let removal = await extensionActivator.remove(isRemembered: false)
         let explanation = switch removal {
         case .done: "The extension is removed."
         case .needsRestart: "The extension is removed once the Mac was restarted."

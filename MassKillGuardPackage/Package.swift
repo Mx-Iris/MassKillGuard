@@ -72,6 +72,7 @@ let package = Package(
         .target(
             name: "MassKillGuardAppCore",
             dependencies: [
+                "MassKillGuardCore",
                 "MassKillGuardInterface",
                 .product(name: "FoundationToolbox", package: "FrameworkToolbox"),
             ],
@@ -134,7 +135,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MassKillGuardAppCoreTests",
-            dependencies: ["MassKillGuardAppCore", "MassKillGuardInterface", "TestingSupport"],
+            dependencies: ["MassKillGuardCore", "MassKillGuardAppCore", "MassKillGuardInterface", "TestingSupport"],
             swiftSettings: swiftSettings
         ),
         .testTarget(

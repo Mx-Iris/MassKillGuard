@@ -11,17 +11,22 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         var showEvent: (LoggedEvent) -> Void
         /// Shows how to set the guard up.
         var showSetup: () -> Void
+        var showSettings: () -> Void
     }
 
     /// Longer commands would make the menu very wide.
     private static let longestCommand = 44
 
     private let guardModel: GuardModel
+    private let requestMenu: RequestMenu
     private let actions: Actions
     private var statusItem: NSStatusItem?
+    /// The menu while the user looks at it.
+    private weak var openMenu: NSMenu?
 
-    init(guardModel: GuardModel, actions: Actions) {
+    init(guardModel: GuardModel, requestMenu: RequestMenu, actions: Actions) {
         self.guardModel = guardModel
+        self.requestMenu = requestMenu
         self.actions = actions
         super.init()
     }
@@ -35,8 +40,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.statusItem = statusItem
         observe { [unowned self] in
             let description = "MassKillGuard: \(guardModel.summary)"
-            statusItem.button?.image = guardModel.state.image(description: description)
+            statusItem.button?.image = guardModel.state.image(
+                isNextKillAllowed: guardModel.nextKillAllowedUntil != nil, description: description
+            )
             statusItem.button?.toolTip = ([description] + guardModel.remarks).joined(separator: "\n")
+        }
+        observe { [unowned self] in
+            // A permission can be used up while somebody looks at the menu.
+            _ = (guardModel.summary, guardModel.remarks)
+            if let openMenu {
+                menuNeedsUpdate(openMenu)
+            }
         }
     }
 
@@ -49,7 +63,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        openMenu = menu
         guardModel.lookForExtension()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        openMenu = nil
     }
 
     @MenuBuilder
@@ -64,16 +83,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             }
             NSMenuItem.separator()
         }
-        // "Allow Next Mass Kill…" and "Pause" belong here.
-        if case .paused = guardModel.state {
-            NSMenuItem("Resume", action: #selector(resume)).target(self)
+        if requestMenu.isAvailable {
+            requestMenu.makeItems()
             NSMenuItem.separator()
         } else if guardModel.state == .notRunning {
             NSMenuItem("Set Up…", action: #selector(showSetup)).target(self)
             NSMenuItem.separator()
         }
         NSMenuItem("Show Events", action: #selector(showEvents)).target(self)
-        // "Settings…" belongs here.
+        NSMenuItem("Settings…", action: #selector(showSettings), keyEquivalent: ",").target(self)
         NSMenuItem.separator()
         NSMenuItem("Quit MassKillGuard", action: #selector(NSApplication.terminate), keyEquivalent: "q")
             .target(NSApp)
@@ -103,15 +121,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         actions.showSetup()
     }
 
-    @objc private func resume() {
-        Task {
-            do {
-                try await guardModel.resumeGuard()
-            } catch {
-                // The app has no window that could show this.
-                NSApp.activate()
-                NSAlert(error: error).runModal()
-            }
-        }
+    @objc private func showSettings() {
+        actions.showSettings()
     }
 }

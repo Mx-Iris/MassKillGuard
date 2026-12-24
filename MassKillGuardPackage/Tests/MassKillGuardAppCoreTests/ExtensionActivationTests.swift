@@ -154,4 +154,55 @@ struct ExtensionActivationTests {
         #expect(removal == .failed(reason: "No password."))
         #expect(try activation.state == .active(version("2026.1224.2105")))
     }
+
+    @Test("an extension that the user has removed is not installed again by itself")
+    func staysRemoved() throws {
+        var activation = try activation()
+        activation.removalHasBegun()
+        #expect(activation.isRemoving)
+        _ = activation.removalHasFinished(needsRestart: false)
+        #expect(!activation.isRemoving)
+
+        // The next time the app is opened.
+        #expect(try activation.removedVersion == version("2026.1224.2105"))
+        var next = try ExtensionActivation(bundledVersion: version("2026.1224.2105"), removedVersion: activation.removedVersion)
+        let isNeeded = next.needsActivation(given: [])
+        #expect(!isNeeded)
+        #expect(next.state == .notInstalled)
+        let isNeededWithoutKnowing = next.activatesWithoutKnowing()
+        #expect(!isNeededWithoutKnowing)
+        #expect(next.state == .notInstalled)
+
+        next.forgetRemoval()
+        let isNeededNow = next.needsActivation(given: [])
+        #expect(isNeededNow)
+        #expect(next.removedVersion == nil)
+    }
+
+    @Test("a newer copy of the app installs its extension although the one before was removed")
+    func newerCopy() throws {
+        var activation = try ExtensionActivation(bundledVersion: version("2026.1225.1"), removedVersion: version("2026.1224.2105"))
+        let isNeeded = activation.needsActivation(given: [])
+        #expect(isNeeded)
+        #expect(activation.state == .activating)
+    }
+
+    @Test("what somebody else has installed after the removal counts")
+    func installedElsewhere() throws {
+        var activation = try ExtensionActivation(bundledVersion: version("2026.1224.2105"), removedVersion: version("2026.1224.2105"))
+        let isNeeded = try activation.needsActivation(given: [Copy(version: version("2026.1224.905"), isEnabled: true)])
+        #expect(isNeeded)
+        let isStillNeeded = try activation.needsActivation(given: [Copy(version: version("2026.1224.2105"), isEnabled: true)])
+        #expect(!isStillNeeded)
+        #expect(try activation.state == .active(version("2026.1224.2105")))
+    }
+
+    @Test("a removal that has failed is no removal")
+    func failedRemovalIsForgotten() throws {
+        var activation = try activation()
+        activation.removalHasBegun()
+        _ = activation.removalHasFailed(.other(reason: "No password."))
+        #expect(!activation.isRemoving)
+        #expect(activation.removedVersion == nil)
+    }
 }

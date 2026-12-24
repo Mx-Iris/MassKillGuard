@@ -35,6 +35,9 @@ final class PageHeaderView: NSView {
 
 /// Things that belong together, on a surface of their own.
 final class CardView: LayerBackedView {
+    /// How far the content is from the edges.
+    static let inset: CGFloat = 16
+
     /// - Parameter content: Decides how high the card is.
     init(_ content: NSView) {
         super.init(frame: .zero)
@@ -42,7 +45,7 @@ final class CardView: LayerBackedView {
         cornerRadius = 14
         cornerCurve = .continuous
         addSubview(content)
-        content.snp.makeConstraints { $0.edges.equalToSuperview().inset(16) }
+        content.snp.makeConstraints { $0.edges.equalToSuperview().inset(Self.inset) }
     }
 
     @available(*, unavailable)

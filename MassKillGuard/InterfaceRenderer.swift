@@ -21,6 +21,20 @@ struct InterfaceRenderer {
         var filter = EventListModel.Filter.all
         /// Whether the user has asked for the events although the guard does not run.
         var prefersEvents = false
+        /// What waits for the password.
+        var pendingRequest: GuardRequest?
+    }
+
+    /// Something that the settings window can show.
+    private struct SettingsScene {
+        var name: String
+        var status: GuardStatus?
+        var pendingRequest: GuardRequest?
+        /// Settings that somebody else puts in place after the user has edited.
+        var laterStatus: GuardStatus?
+        var loginItem = SettingsModel.LoginItem.on
+        /// What the user enters.
+        var edit: (SettingsModel) -> Void = { _ in }
     }
 
     /// Everything that a window needs.
@@ -43,7 +57,7 @@ struct InterfaceRenderer {
         init(for scene: Scene) {
             self.init()
             store.show(scene.events)
-            guardModel.show(scene.status)
+            guardModel.show(scene.status, pendingRequest: scene.pendingRequest)
             eventListModel.filter = scene.filter
             eventListModel.select(scene.selection.map { eventListModel.entries[$0] })
             if scene.prefersEvents {
@@ -78,6 +92,9 @@ struct InterfaceRenderer {
             try write(Data(Self.menuText(for: models.guardModel).utf8), to: "menu-\(scene.name).txt")
             try writePictures(of: models, setupModel: setupModel, named: "window-\(scene.name)")
         }
+        for scene in Self.settingsScenes {
+            try writePictures(of: scene)
+        }
         for (name, appearance) in Self.appearances {
             try write(Self.statusItemPicture(appearance: appearance), to: "status-item-\(name).png")
         }
@@ -97,7 +114,25 @@ struct InterfaceRenderer {
     private func writePictures(of models: Models, setupModel: SetupModel, named name: String) throws {
         for (appearanceName, appearance) in Self.appearances {
             let controller = Self.makeWindowController(models, setupModel: setupModel)
-            try write(Self.picture(of: controller, appearance: appearance), to: "\(name)-\(appearanceName).png")
+            try write(Self.picture(of: controller.window, appearance: appearance), to: "\(name)-\(appearanceName).png")
+        }
+    }
+
+    private func writePictures(of scene: SettingsScene) throws {
+        for (appearanceName, appearance) in Self.appearances {
+            let models = Models()
+            models.guardModel.show(scene.status)
+            let version = ExtensionVersion("2026.1224.2105")
+            var activation = ExtensionActivation(bundledVersion: version)
+            activation.activationHasFinished(needsRestart: false)
+            let settingsModel = SettingsModel(guardModel: models.guardModel) { [activation] in activation }
+            settingsModel.loginItem = scene.loginItem
+            scene.edit(settingsModel)
+            models.guardModel.show(scene.laterStatus ?? scene.status, pendingRequest: scene.pendingRequest)
+            let controller = SettingsWindowController(settingsModel: settingsModel, actions: SettingsViewController.Actions(
+                showSetup: {}, showFile: {}, setOpensAtLogin: { _ in }, openLoginItemSettings: {}, removeExtension: {}
+            ))
+            try write(Self.picture(of: controller.window, appearance: appearance), to: "settings-\(scene.name)-\(appearanceName).png")
         }
     }
 
@@ -117,6 +152,8 @@ struct InterfaceRenderer {
                 name: "settings-problem", status: status(.observe, problem: "The file is not valid JSON."),
                 notificationPermission: .allowed
             ),
+            Scene(name: "allowed", status: status(.enforce, nextKillAllowedUntil: now + 47), notificationPermission: .allowed),
+            Scene(name: "waiting", status: status(.enforce), notificationPermission: .allowed, pendingRequest: .allowNextKill),
             Scene(name: "not-running", activate: { $0.needsApproval() }),
             Scene(name: "not-running-installing", activate: { _ = $0.needsActivation(given: []) }, events: []),
             Scene(name: "not-running-turned-off", activate: { $0.activationHasFinished(needsRestart: false) }),
@@ -133,14 +170,42 @@ struct InterfaceRenderer {
         ]
     }
 
+    private static var settingsScenes: [SettingsScene] {
+        let edit: (SettingsModel) -> Void = { settingsModel in
+            settingsModel.signalMode = .enforce
+            settingsModel[.programLimit] = "8"
+            settingsModel[.protectedCommands] = "herdr server, 'my program' run"
+        }
+        return [
+            SettingsScene(name: "unchanged", status: status(.observe)),
+            SettingsScene(name: "changed", status: status(.observe), loginItem: .off, edit: edit),
+            SettingsScene(name: "invalid", status: status(.observe)) { settingsModel in
+                settingsModel[.programLimit] = "-3"
+                settingsModel[.windowSeconds] = "soon"
+                settingsModel[.protectedCommands] = "herdr server, 'my program run"
+            },
+            SettingsScene(
+                name: "changed-elsewhere", status: status(.observe), laterStatus: status(.enforce, programLimit: 12), edit: edit
+            ),
+            SettingsScene(name: "broken-file", status: status(.observe, problem: """
+            /Library/Application Support/MassKillGuard/Configuration.json cannot be understood: dataCorrupted(Swift.DecodingError\
+            .Context(codingPath: [], debugDescription: "The given data was not valid JSON."))
+            """)),
+            SettingsScene(name: "not-running", loginItem: .needsApproval),
+            SettingsScene(name: "waiting", status: status(.observe), pendingRequest: .apply(GuardConfiguration()), edit: edit),
+        ]
+    }
+
     private static func status(
-        _ mode: GuardConfiguration.SignalMode, pausedUntil: Date? = nil, problem: String? = nil
+        _ mode: GuardConfiguration.SignalMode, programLimit: Int = 5, pausedUntil: Date? = nil,
+        nextKillAllowedUntil: Date? = nil, problem: String? = nil
     ) -> GuardStatus {
         var configuration = GuardConfiguration()
         configuration.signalMode = mode
+        configuration.policy.programLimit = programLimit
         return GuardStatus(
             build: "2026.1224.2105", startDate: now - 7200, configuration: configuration, configurationProblem: problem,
-            pausedUntil: pausedUntil
+            pausedUntil: pausedUntil, nextKillAllowedUntil: nextKillAllowedUntil
         )
     }
 
@@ -181,12 +246,12 @@ struct InterfaceRenderer {
     private static func makeWindowController(_ models: Models, setupModel: SetupModel) -> MainWindowController {
         MainWindowController(
             guardModel: models.guardModel, setupModel: setupModel, eventListModel: models.eventListModel,
-            windowModel: models.windowModel
+            windowModel: models.windowModel, requestPresenter: RequestPresenter(guardModel: models.guardModel)
         ) { _ in }
     }
 
-    private static func picture(of controller: MainWindowController, appearance: NSAppearance.Name) throws -> Data {
-        guard let window = controller.window, let frameView = window.contentView?.superview else {
+    private static func picture(of window: NSWindow?, appearance: NSAppearance.Name) throws -> Data {
+        guard let window, let frameView = window.contentView?.superview else {
             throw RenderingError(errorDescription: "There is no window.")
         }
         window.appearance = NSAppearance(named: appearance)
@@ -236,16 +301,18 @@ struct InterfaceRenderer {
     /// All states next to each other, as large as in a menu bar and once more
     /// much larger.
     private static func statusItemPicture(appearance: NSAppearance.Name) -> Data {
-        let states: [GuardModel.State?] = [.protecting, .observing, .paused(until: now), .notRunning, nil]
+        let states: [(state: GuardModel.State?, isNextKillAllowed: Bool)] = [
+            (.protecting, false), (.observing, false), (.paused(until: now), false), (.notRunning, false), (nil, false), (.protecting, true),
+        ]
         let color: NSColor = appearance == .darkAqua ? .white : .black
         return picture(
             size: NSSize(width: 80 * states.count, height: 110), appearance: appearance, background: .underPageBackgroundColor
         ) {
-            for (index, state) in states.enumerated() {
+            for (index, (state, isNextKillAllowed)) in states.enumerated() {
                 for (pointSize, centerY) in [(15.0, 85.0), (40.0, 40.0)] {
                     let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
                         .applying(.preferringMonochrome())
-                    guard let image = state.image(description: "")?.withSymbolConfiguration(configuration) else {
+                    guard let image = state.image(isNextKillAllowed: isNextKillAllowed, description: "")?.withSymbolConfiguration(configuration) else {
                         continue
                     }
                     // Like the menu bar, which keeps the holes. A palette of a
@@ -352,8 +419,9 @@ struct InterfaceRenderer {
     /// The menu as text, because only the system can draw one.
     private static func menuText(for guardModel: GuardModel) -> String {
         let menu = NSMenu()
-        let actions = StatusItemController.Actions(showEvents: {}, showEvent: { _ in }, showSetup: {})
-        StatusItemController(guardModel: guardModel, actions: actions).menuNeedsUpdate(menu)
+        let actions = StatusItemController.Actions(showEvents: {}, showEvent: { _ in }, showSetup: {}, showSettings: {})
+        let requestMenu = RequestMenu(guardModel: guardModel, presenter: RequestPresenter(guardModel: guardModel))
+        StatusItemController(guardModel: guardModel, requestMenu: requestMenu, actions: actions).menuNeedsUpdate(menu)
         return text(of: menu, indentation: "")
     }
 

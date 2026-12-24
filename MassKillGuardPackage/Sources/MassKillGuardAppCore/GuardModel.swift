@@ -35,9 +35,15 @@ public final class GuardModel {
     public private(set) var state: State?
     /// The last thing the extension has said, or `nil` when it does not run.
     public private(set) var status: GuardStatus?
+    /// Until when one mass kill goes ahead, or `nil` when none does. That ends when
+    /// the time is over, and as soon as a mass kill has made use of it.
+    public private(set) var nextKillAllowedUntil: Date?
+    /// The request that waits for the password. There is never more than one.
+    public private(set) var pendingRequest: GuardRequest?
 
     @ObservationIgnored private let connection: GuardConnection
     @ObservationIgnored private let eventStore: EventStore
+    @ObservationIgnored private let makeAuthorization: @MainActor () throws(GuardServiceError) -> any RequestAuthorization
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let locale: Locale
@@ -47,20 +53,27 @@ public final class GuardModel {
     @ObservationIgnored private var absenceTimer: Task<Void, Never>?
     /// Runs while the app has to go on saying that the extension is away.
     @ObservationIgnored private var shortestAbsenceTimer: Task<Void, Never>?
-    @ObservationIgnored private var pauseTimer: Task<Void, Never>?
+    /// Runs until the pause or the permission ends, whatever comes first.
+    @ObservationIgnored private var periodTimer: Task<Void, Never>?
 
     /// - Parameters:
     ///   - connection: Nobody else may use its `onChange`.
     ///   - eventStore: Is told when the log has changed.
+    ///   - makeAuthorization: Returns a new authorization for each request. Without
+    ///     it no request gets as far as the password.
     ///   - clock: Goes on while the Mac sleeps by default, as a pause does.
     ///   - now: Returns the time on the wall, which pauses go by.
     public init(
         connection: GuardConnection, eventStore: EventStore,
+        makeAuthorization: @escaping @MainActor () throws(GuardServiceError) -> any RequestAuthorization = { () throws(GuardServiceError) in
+            throw GuardServiceError(.notAuthorized, "The password cannot be asked for here.")
+        },
         clock: any Clock<Duration> = ContinuousClock(), now: @escaping () -> Date = Date.init,
         locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent
     ) {
         self.connection = connection
         self.eventStore = eventStore
+        self.makeAuthorization = makeAuthorization
         self.clock = clock
         self.now = now
         self.locale = locale
@@ -78,7 +91,7 @@ public final class GuardModel {
     public func stop() {
         connection.stop()
         connection.onChange = nil
-        for timer in [absenceTimer, shortestAbsenceTimer, pauseTimer] {
+        for timer in [absenceTimer, shortestAbsenceTimer, periodTimer] {
             timer?.cancel()
         }
     }
@@ -88,17 +101,63 @@ public final class GuardModel {
         connection.retryNow()
     }
 
-    /// Ends a pause.
+    /// Call this when the extension was removed. Then there is no use in waiting for
+    /// it to come back.
+    public func extensionWasRemoved() {
+        extensionIsAway()
+    }
+
+    // MARK: - Requests
+
+    /// Ends a pause. This needs no password.
     public func resumeGuard() async throws(GuardServiceError) {
         try await connection.resumeGuard()
     }
 
+    /// Has the extension ask for the password of an administrator and then do
+    /// something. When this returns, the model shows what has come of it.
+    ///
+    /// - Returns: Whether it was done. When the user closes the password dialog it
+    ///   was not, and there is nothing to complain about.
+    /// - Throws: What `RequestFailure` turns into something for the user.
+    @discardableResult
+    public func perform(_ request: GuardRequest) async throws(GuardServiceError) -> Bool {
+        guard pendingRequest == nil else {
+            throw GuardServiceError(.busy, "Another request waits for the password already.")
+        }
+        pendingRequest = request
+        defer { pendingRequest = nil }
+        // Scripts/check-app.zsh reads this and what follows.
+        #log(.default, "app: request=\(request.name, privacy: .public) waiting")
+        do throws(GuardServiceError) {
+            let authorization = try makeAuthorization()
+            defer { withExtendedLifetime(authorization) {} }
+            try await connection.perform(request, authorization: authorization.externalForm)
+        } catch {
+            #log(.default, """
+            app: request=\(request.name, privacy: .public) outcome=\(error.name, privacy: .public) \
+            \(error.explanation, privacy: .public)
+            """)
+            guard error.code == .cancelled else {
+                throw error
+            }
+            return false
+        }
+        #log(.default, "app: request=\(request.name, privacy: .public) outcome=done")
+        return true
+    }
+
     /// Shows a status without any extension, for pictures of the interface.
     ///
-    /// - Parameter status: `nil` when the extension does not run.
-    public func show(_ status: GuardStatus?) {
+    /// - Parameters:
+    ///   - status: `nil` when the extension does not run.
+    ///   - pendingRequest: What seems to wait for the password.
+    public func show(_ status: GuardStatus?, pendingRequest: GuardRequest? = nil) {
         self.status = status
-        state = status.map { Self.state(of: $0, at: now()) } ?? .notRunning
+        self.pendingRequest = pendingRequest
+        let date = now()
+        state = status.map { Self.state(of: $0, at: date) } ?? .notRunning
+        nextKillAllowedUntil = status.flatMap { Self.permissionEnd(of: $0, at: date) }
     }
 
     /// As many of the latest events as the menu has room for, the newest first.
@@ -123,6 +182,14 @@ public final class GuardModel {
         var remarks: [String] = []
         if state == .observing {
             remarks.append("Signals: only recorded")
+        }
+        if let nextKillAllowedUntil {
+            // It is so short that the seconds matter.
+            let style = Date.FormatStyle(date: .omitted, time: .standard, locale: locale, timeZone: timeZone)
+            remarks.append("Next mass kill: allowed until \(nextKillAllowedUntil.formatted(style))")
+        }
+        if pendingRequest != nil {
+            remarks.append("Waiting for the password…")
         }
         if let settingsProblem {
             remarks.append(settingsProblem)
@@ -212,23 +279,33 @@ public final class GuardModel {
 
     private func updateState() {
         let date = now()
-        let isAway = status == nil || shortestAbsenceTimer != nil
-        let newState = isAway ? .notRunning : status.map { Self.state(of: $0, at: date) } ?? .notRunning
-        // The extension tells when a pause ends, but the app must not depend on it.
-        pauseTimer?.cancel()
-        pauseTimer = nil
-        if case .paused(let end) = newState {
+        let currentStatus = shortestAbsenceTimer == nil ? status : nil
+        let newState = currentStatus.map { Self.state(of: $0, at: date) } ?? .notRunning
+        let newPermissionEnd = currentStatus.flatMap { Self.permissionEnd(of: $0, at: date) }
+        // The extension tells when a pause or a permission ends, but the app must not
+        // depend on it.
+        periodTimer?.cancel()
+        periodTimer = nil
+        let pauseEnd: Date? = if case .paused(let end) = newState { end } else { nil }
+        if let end = [pauseEnd, newPermissionEnd].compactMap(\.self).min() {
             // A little later, so that it is over by then.
-            pauseTimer = after(.seconds(end.timeIntervalSince(date) + 0.05)) { [weak self] in self?.updateState() }
+            periodTimer = after(.seconds(end.timeIntervalSince(date) + 0.05)) { [weak self] in self?.updateState() }
         }
-        guard newState != state else {
-            return
+        // Scripts/check-app.zsh reads both lines.
+        if newState != state {
+            state = newState
+            #log(.default, """
+            app: state=\(newState.name, privacy: .public) build=\(self.status?.build ?? "-", privacy: .public)
+            """)
         }
-        state = newState
-        // Scripts/check-app.zsh reads this.
-        #log(.default, """
-        app: state=\(newState.name, privacy: .public) build=\(self.status?.build ?? "-", privacy: .public)
-        """)
+        if newPermissionEnd != nextKillAllowedUntil {
+            nextKillAllowedUntil = newPermissionEnd
+            #log(.default, "app: next-kill=\(newPermissionEnd == nil ? "stopped" : "allowed", privacy: .public)")
+        }
+    }
+
+    private static func permissionEnd(of status: GuardStatus, at date: Date) -> Date? {
+        status.nextKillAllowedUntil.flatMap { $0 > date ? $0 : nil }
     }
 
     private static func state(of status: GuardStatus, at date: Date) -> State {

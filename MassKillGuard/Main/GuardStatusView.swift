@@ -6,15 +6,23 @@ import MassKillGuardApp
 final class GuardStatusView: NSView {
     private let guardModel: GuardModel
     private let windowModel: MainWindowModel
+    private let requestPresenter: RequestPresenter
+    private let requestMenu: RequestMenu
     private let imageView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let remarkLabel = NSTextField(wrappingLabelWithString: "")
     private lazy var resumeButton = Button(title: "Resume", target: self, action: #selector(resume))
     private lazy var setupButton = Button(title: "Set Up…", target: self, action: #selector(showSetup))
+    private lazy var requestButton = Button(
+        image: NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Allow or pause") ?? NSImage(),
+        target: self, action: #selector(showRequests)
+    )
 
-    init(guardModel: GuardModel, windowModel: MainWindowModel) {
+    init(guardModel: GuardModel, windowModel: MainWindowModel, requestPresenter: RequestPresenter) {
         self.guardModel = guardModel
         self.windowModel = windowModel
+        self.requestPresenter = requestPresenter
+        requestMenu = RequestMenu(guardModel: guardModel, presenter: requestPresenter)
         super.init(frame: .zero)
         imageView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 20, weight: .medium)
         titleLabel.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
@@ -28,6 +36,11 @@ final class GuardStatusView: NSView {
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
             button.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         }
+        requestButton.controlSize = .large
+        requestButton.borderShape = .circle
+        requestButton.toolTip = "Allow the next mass kill or pause the guard"
+        requestButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        requestButton.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         let stackView = HStackView(distribution: .fill, spacing: 10) {
             imageView
             VStackView(alignment: .leading, spacing: 2) {
@@ -36,6 +49,7 @@ final class GuardStatusView: NSView {
             }.box.hugging(h: .defaultLow)
             resumeButton
             setupButton
+            requestButton
         }
         // Hidden texts and buttons take no room.
         stackView.detachesHiddenViews = true
@@ -45,13 +59,15 @@ final class GuardStatusView: NSView {
 
         observe { [unowned self] in
             let state = guardModel.state
-            imageView.image = state.image(description: guardModel.summary)
-            imageView.contentTintColor = state.color
+            let isNextKillAllowed = guardModel.nextKillAllowedUntil != nil
+            imageView.image = state.image(isNextKillAllowed: isNextKillAllowed, description: guardModel.summary)
+            imageView.contentTintColor = state.color(isNextKillAllowed: isNextKillAllowed)
             titleLabel.stringValue = guardModel.summary
             remarkLabel.stringValue = guardModel.remarks.joined(separator: "\n")
             remarkLabel.isHidden = guardModel.remarks.isEmpty
             resumeButton.isHidden = if case .paused = state { false } else { true }
             setupButton.isHidden = state != .notRunning
+            requestButton.isHidden = !requestMenu.isAvailable
             toolTip = [Self.explanation(of: state), guardModel.origin].compactMap(\.self).joined(separator: "\n")
         }
     }
@@ -72,13 +88,11 @@ final class GuardStatusView: NSView {
     }
 
     @objc private func resume() {
-        Task {
-            do {
-                try await guardModel.resumeGuard()
-            } catch {
-                presentError(error)
-            }
-        }
+        requestPresenter.resume()
+    }
+
+    @objc private func showRequests() {
+        requestMenu.popUp(below: requestButton)
     }
 
     @objc private func showSetup() {

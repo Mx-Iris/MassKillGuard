@@ -2,7 +2,7 @@ import AppKit
 import MassKillGuardApp
 import os
 
-/// The only window: what the guard has done, or how to set it up while it does
+/// The main window: what the guard has done, or how to set it up while it does
 /// not run.
 @Loggable(subsystem: "local.mass-kill-guard")
 final class MainWindowController: XiblessWindowController<NSWindow> {
@@ -32,7 +32,7 @@ final class MainWindowController: XiblessWindowController<NSWindow> {
     /// - Parameter perform: Does what the button of a step says.
     init(
         guardModel: GuardModel, setupModel: SetupModel, eventListModel: EventListModel, windowModel: MainWindowModel,
-        perform: @escaping (SetupModel.Step.Action) -> Void
+        requestPresenter: RequestPresenter, perform: @escaping (SetupModel.Step.Action) -> Void
     ) {
         self.guardModel = guardModel
         self.windowModel = windowModel
@@ -42,7 +42,7 @@ final class MainWindowController: XiblessWindowController<NSWindow> {
         )
         splitViewController = MainSplitViewController(
             guardModel: guardModel, setupModel: setupModel, eventListModel: eventListModel, windowModel: windowModel,
-            perform: perform
+            requestPresenter: requestPresenter, perform: perform
         )
         super.init(windowGenerator: NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.contentSize),
@@ -57,11 +57,7 @@ final class MainWindowController: XiblessWindowController<NSWindow> {
         contentWindow.title = "MassKillGuard"
         contentWindow.toolbarStyle = .unified
         contentWindow.contentMinSize = Self.smallestContentSize
-        // Closing it only puts it away.
-        contentWindow.isReleasedWhenClosed = false
-        contentWindow.isRestorable = false
-        // An app without a place in the Dock should be found where the user is.
-        contentWindow.collectionBehavior.insert(.moveToActiveSpace)
+        prepareWindow()
         observe { [unowned self] in show(windowModel.page) }
         observe { [unowned self] in
             if guardModel.state != .notRunning {
@@ -75,14 +71,7 @@ final class MainWindowController: XiblessWindowController<NSWindow> {
     func showInFront() {
         let start = ContinuousClock.now
         eventListModel.load()
-        // Not before this, so that pictures of the interface do not depend on it.
-        if let window, window.frameAutosaveName.isEmpty {
-            window.setFrameAutosaveName("Main")
-        }
-        NSApp.activate()
-        showWindow(nil)
-        // The system can refuse to activate an app that has just been started.
-        contentWindow.orderFrontRegardless()
+        showInFront(savingFrameAs: "Main")
         contentWindow.displayIfNeeded()
         // Scripts/check-app.zsh reads this.
         #log(.default, "app: window=shown milliseconds=\(Int(start.duration(to: .now) / .milliseconds(1)), privacy: .public)")
