@@ -20,7 +20,7 @@
 # Exit status: 0 when everything passed.
 
 set -u
-packageDirectory=${0:A:h:h}
+packageDirectory=${0:A:h:h}/MassKillGuardPackage
 host=${1:?usage: run-virtual-machine-checks.zsh <user@host> [options]}; shift
 machine= only= runsTests=true runsChecks=true danger=
 scratchPath=$packageDirectory/.build

@@ -6,7 +6,8 @@
 # Needs the same virtual machine as run-virtual-machine-checks.zsh. Exit status: 0 when all went well.
 
 set -u
-packageDirectory=${0:A:h:h}
+repositoryDirectory=${0:A:h:h}
+packageDirectory=$repositoryDirectory/MassKillGuardPackage
 host=${1:?usage: check-installation.zsh <user@host> [--restart] [--scratch-path <path>]}; shift
 restarts=false scratchPath=$packageDirectory/.build
 while (( $# )); do
@@ -28,7 +29,7 @@ expect() { # <description> <command in the virtual machine>
 }
 [[ $(ssh $connection $host 'sysctl -n kern.hv_vmm_present') == 1 ]] || { print -u2 "$host is not a virtual machine"; exit 1; }
 ssh $connection $host 'rm -rf mass-kill-guard-installation && mkdir mass-kill-guard-installation' || exit 1
-scp -q $connection $program $packageDirectory/{install.sh,local.mass-kill-guard.plist} ${host}:mass-kill-guard-installation/
+scp -q $connection $program $repositoryDirectory/{install.sh,local.mass-kill-guard.plist} ${host}:mass-kill-guard-installation/
 install='cd mass-kill-guard-installation && ./install.sh --program ./mass-kill-guard'
 expect 'installing' $install
 expect 'installing again' $install

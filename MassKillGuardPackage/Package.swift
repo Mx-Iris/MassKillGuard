@@ -34,18 +34,38 @@ let package = Package(
             dependencies: [processInformationCore],
             swiftSettings: swiftSettings
         ),
-        .executableTarget(
-            name: "mass-kill-guard",
+        // What the guard and those who watch it have in common: its events, its
+        // settings, and where they are.
+        .target(
+            name: "MassKillGuardInterface",
+            dependencies: ["MassKillGuardCore"],
+            swiftSettings: swiftSettings
+        ),
+        // The guard itself, whatever process it runs in.
+        .target(
+            name: "MassKillGuardEngine",
             dependencies: [
                 "MassKillGuardCore",
+                "MassKillGuardInterface",
+                processInformationCore,
                 .product(name: "EndpointSecurityEvents", package: "swift-endpoint-security"),
-                .product(name: "ArgumentParser", package: "swift-argument-parser"),
                 .product(name: "FoundationToolbox", package: "FrameworkToolbox"),
             ],
             swiftSettings: swiftSettings
         ),
+        .executableTarget(
+            name: "mass-kill-guard",
+            dependencies: [
+                "MassKillGuardCore",
+                "MassKillGuardInterface",
+                "MassKillGuardEngine",
+                processInformationCore,
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ],
+            swiftSettings: swiftSettings
+        ),
         // Ends real processes to see who is spared. Only runs in a virtual machine;
-        // see Scripts/run-virtual-machine-checks.zsh.
+        // see ../Scripts/run-virtual-machine-checks.zsh.
         .executableTarget(
             name: "mass-kill-guard-checks",
             dependencies: ["MassKillGuardCore", processInformationCore],
@@ -58,8 +78,8 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
         .testTarget(
-            name: "MassKillGuardTests",
-            dependencies: ["mass-kill-guard", "MassKillGuardCore", processInformationCore],
+            name: "MassKillGuardEngineTests",
+            dependencies: ["MassKillGuardCore", "MassKillGuardInterface", "MassKillGuardEngine"],
             swiftSettings: swiftSettings
         ),
         .testTarget(

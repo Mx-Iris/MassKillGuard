@@ -1,6 +1,8 @@
 import ArgumentParser
 import Darwin
 import MassKillGuardCore
+import MassKillGuardEngine
+import MassKillGuardInterface
 import ProcessInformationCore
 import System
 

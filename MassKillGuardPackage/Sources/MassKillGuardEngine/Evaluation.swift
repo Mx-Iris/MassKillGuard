@@ -1,4 +1,3 @@
-import ArgumentParser
 import Darwin
 import Foundation
 import MassKillGuardCore
@@ -11,7 +10,14 @@ import System
 /// gigabytes or hours in the C library, which cannot be interrupted. The guard
 /// itself must not get stuck on them, so a worker compares the names: without
 /// any rights, and only for a short time.
-enum Evaluation {
+public enum Evaluation {
+    /// The only argument of a worker. Whatever starts the guard has to do the
+    /// work of one when it gets this.
+    public static let argument = "evaluate"
+
+    /// Thrown when it cannot be told what the command would do.
+    public struct Failure: Error {}
+
     struct Request: Codable, Sendable {
         var tool: String
         var arguments: [String]
@@ -27,23 +33,21 @@ enum Evaluation {
         var ancestors: [String]
         var parent: Int32?
     }
-}
 
-/// Runs in the worker. Reads a request and writes the answer.
-struct Evaluate: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        abstract: "Works out what a command would do. The guard starts this.", shouldDisplay: false
-    )
-
-    func run() throws {
-        let request = try JSONDecoder().decode(Evaluation.Request.self, from: FileHandle.standardInput.readToEnd() ?? Data())
+    /// Runs in the worker. Reads a request from the standard input and writes the
+    /// answer to the standard output.
+    ///
+    /// This gives up the rights of the whole process and limits its time, so it
+    /// has to end afterwards.
+    public static func answerRequest() throws {
+        let request = try JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readToEnd() ?? Data())
         // Only root can read the arguments of all processes and look up users.
         guard let tool = KillCommand.Tool(rawValue: request.tool),
               let command = KillCommand(tool: tool, arguments: request.arguments) else {
-            throw ExitCode(1)
+            throw Failure()
         }
         let snapshot = try ProcessSnapshot.current()
-        try Self.giveUpRights()
+        try giveUpRights()
         // The guard ends a worker that takes too long. This is for the case that
         // the guard itself is gone.
         var limit = rlimit(rlim_cur: 5, rlim_max: 5)
@@ -53,10 +57,10 @@ struct Evaluate: ParsableCommand {
         setlocale(LC_CTYPE, "UTF-8")
         let process = ProcessIdentifier(rawValue: request.process)
         guard let plan = KillPlan(command, runBy: process, in: snapshot, policy: request.policy) else {
-            throw ExitCode(1)
+            throw Failure()
         }
         let reason: String? = if case .deny(let reason) = plan.verdict { "\(reason)" } else { nil }
-        let answer = Evaluation.Answer(
+        let answer = Answer(
             reason: reason, programs: plan.targets.countsByProgram,
             ancestors: snapshot.ancestors(of: process).map { $0.executablePath?.string ?? $0.shortName },
             parent: snapshot[process]?.parentIdentifier.rawValue
@@ -72,7 +76,7 @@ struct Evaluate: ParsableCommand {
         }
         guard let nobody = getpwnam("nobody")?.pointee, setgroups(0, nil) == 0, setgid(nobody.pw_gid) == 0,
               setuid(nobody.pw_uid) == 0, getuid() != 0, geteuid() != 0 else {
-            throw ExitCode(1)
+            throw Failure()
         }
     }
 }
@@ -101,7 +105,7 @@ enum EvaluationWorker {
         let worker = Process()
         let (input, output) = (Pipe(), Pipe())
         worker.executableURL = try URL(filePath: ProcessIdentifier.current.executablePath().string)
-        worker.arguments = ["evaluate"]
+        worker.arguments = [Evaluation.argument]
         worker.environment = [:]
         worker.standardInput = input
         worker.standardOutput = output

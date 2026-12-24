@@ -1,12 +1,13 @@
 import Foundation
-@testable import mass_kill_guard
 import MassKillGuardCore
+@testable import MassKillGuardEngine
+import MassKillGuardInterface
 import Testing
 
 /// A directory that goes away with the test.
 private final class TemporaryDirectory {
     let paths: GuardPaths
-    private let url = FileManager.default.temporaryDirectory.appending(path: "MassKillGuardTests-\(UUID().uuidString)")
+    private let url = FileManager.default.temporaryDirectory.appending(path: "MassKillGuardEngineTests-\(UUID().uuidString)")
 
     init() throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -69,10 +70,22 @@ struct EventLogTests {
     func roundTrip() throws {
         let directory = try TemporaryDirectory()
         let log = EventLog(url: directory.paths.log)
-        #expect(log.events().isEmpty)
+        let reader = EventLogReader(url: directory.paths.log)
+        #expect(reader.events().isEmpty)
         log.append(event(1))
         log.append(event(2))
-        #expect(log.events() == [event(1), event(2)])
+        #expect(reader.events() == [event(1), event(2)])
+    }
+
+    @Test("a line that cannot be understood does not hide the others")
+    func damage() throws {
+        let directory = try TemporaryDirectory()
+        let log = EventLog(url: directory.paths.log)
+        log.append(event(1))
+        let text = try Data(contentsOf: directory.paths.log)
+        try directory.paths.log.write(text + Data("{\"date\": \n\n".utf8))
+        log.append(event(2))
+        #expect(EventLogReader(url: directory.paths.log).events() == [event(1), event(2)])
     }
 
     @Test("a log that gets too long starts anew and keeps the one before")
@@ -82,7 +95,7 @@ struct EventLogTests {
         for number in 1 ... 40 as ClosedRange<UInt32> {
             log.append(event(number))
         }
-        let numbers = log.events().map(\.user)
+        let numbers = EventLogReader(url: directory.paths.log).events().map(\.user)
         #expect(numbers.last == 40)
         #expect(numbers == Array((numbers.first ?? 0) ... 40))
         #expect((2 ..< 20).contains(numbers.count))

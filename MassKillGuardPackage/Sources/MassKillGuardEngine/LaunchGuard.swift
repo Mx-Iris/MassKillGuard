@@ -3,6 +3,7 @@ import Foundation
 import FoundationToolbox
 import os
 import MassKillGuardCore
+import MassKillGuardInterface
 import System
 
 /// Decides whether `pkill` and `killall` may start.

@@ -1,6 +1,7 @@
 import EndpointSecurityEvents
 import Foundation
 import MassKillGuardCore
+import MassKillGuardInterface
 import os
 import System
 

@@ -1,11 +1,16 @@
-import Foundation
+public import Foundation
 
 /// Permission for one mass kill within a short time.
-struct Pass: Sendable {
+public struct Pass: Sendable {
     var url: URL
 
+    /// - Parameter url: The file that stands for the permission.
+    public init(url: URL) {
+        self.url = url
+    }
+
     /// Allows the next mass kill until `date`.
-    func grant(until date: Date) throws {
+    public func grant(until date: Date) throws {
         try url.write(Data(String(date.timeIntervalSince1970).utf8))
     }
 

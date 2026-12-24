@@ -1,6 +1,7 @@
 import Foundation
 import FoundationToolbox
 import os
+import MassKillGuardInterface
 
 /// Tells whoever is logged in. A command that is stopped only shows
 /// "Killed: 9" and cannot explain anything itself.

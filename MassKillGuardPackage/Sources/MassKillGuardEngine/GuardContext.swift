@@ -1,6 +1,7 @@
 import Dispatch
 import Foundation
 import MassKillGuardCore
+import MassKillGuardInterface
 import os
 import ProcessInformationCore
 

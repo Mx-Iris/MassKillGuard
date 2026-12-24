@@ -180,7 +180,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
   <h1><span class="proposal-number">Draft</span> 图形界面与系统扩展</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-24</dd></div>
     <div><dt>项目类型</dt><dd>app</dd></div>
     <div><dt>原文</dt><dd><code>draft-app-and-system-extension.md</code></dd></div>
@@ -470,7 +470,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <table>
     <thead><tr><th>步骤</th><th>依赖</th><th>行为</th><th>验收</th></tr></thead>
     <tbody>
-      <tr><td><strong>1. 拆包，行为不变</strong><br>移动现有的包，拆出 <code>Interface</code>、<code>Engine</code>、<code>GuardEngine</code></td><td class="numeric">无</td><td><code>daemon</code> 照旧拦 <code>pkill</code>；子进程照旧比对正则；命令行输出一个字不变</td><td><code>run-virtual-machine-checks.zsh</code> 在 26.6.2 上加 <code>--allow-dangerous</code> 跑 → 退出码 0，26 项真实检查与 63 项单元测试全过</td></tr>
+      <tr><td><strong>1. 拆包，行为不变</strong><br>移动现有的包，拆出 <code>Interface</code>、<code>Engine</code>、<code>GuardEngine</code></td><td class="numeric">无</td><td><code>daemon</code> 照旧拦 <code>pkill</code>；子进程照旧比对正则；命令行输出一个字不变</td><td><code>run-virtual-machine-checks.zsh</code> 在 26.6.2 上加 <code>--allow-dangerous</code> 跑 → 退出码 0，26 项真实检查与 66 项单元测试全过</td></tr>
       <tr><td><strong>2. 限时暂停</strong><br><code>Pause</code>、两层的判断顺序、<code>pause</code> / <code>resume</code></td><td class="numeric">1</td><td>暂停中的 <code>pkill</code> 会执行并记成 <code>paused</code>；到点后自动恢复拦截；超过 1 小时的参数被拒绝；暂停期间不消耗放行；重启守卫后暂停仍有效；不是 root 不能暂停</td><td><code>run-virtual-machine-checks.zsh --only pause</code> → 退出码 0，其中一项等暂停过期后再杀、被拦</td></tr>
       <tr><td><strong>3. 对外服务与密码</strong><br><code>GuardServiceProtocol</code>、<code>GuardServiceHost</code>、<code>AuthorizationGate</code>、<code>GuardContext.report</code></td><td class="numeric">2</td><td>没有凭据、凭据是乱写的、取消密码框时放行都失败；写入时设置不合法就不写；没有 app 答复时 2 秒后改用 <code>osascript</code>；app 断开后不再等它；有人先放了宽松的同名权限项会被改回来</td><td>单元测试（匿名监听、替换掉密码核验）加真实检查：普通用户不带凭据请求放行 → 报错，<code>pass</code> 文件没有出现</td></tr>
       <tr><td><strong>4. 系统扩展与安装</strong><br><code>xcodeproj</code>、扩展、<code>ExtensionActivator</code>、<code>install.sh</code>、检查的 <code>--installed</code></td><td class="numeric">3</td><td>装好并允许后 <code>pkill</code> 被拦；再装一次直接替换、不用重新允许；<code>kill -KILL</code> 扩展后自己回来；重启后自己起来、设置还在；扩展在运行时 <code>daemon</code> 拒绝启动；旧的后台服务被停掉并删除，设置与日志还在</td><td><code>check-installation.zsh vm@… --restart</code> 在 26.6.2 上跑 → 退出码 0（第一次要你在虚拟机里点允许）</td></tr>
@@ -542,7 +542,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <div class="details-body">
 <p><code>Data</code> 都是 JSON，编码的类型写在注释里。</p>
 <pre><code><span class="token-comment">/// What the app can ask the extension.</span>
-<span class="token-keyword">@objc package protocol</span> <span class="token-type">GuardServiceProtocol</span> {
+<span class="token-keyword">@objc public protocol</span> <span class="token-type">GuardServiceProtocol</span> {
     <span class="token-comment">/// Replies with a `GuardStatus`. Everybody may ask.</span>
     <span class="token-keyword">func</span> status(reply: <span class="token-keyword">@escaping @Sendable</span> (<span class="token-type">Data</span>) -&gt; <span class="token-type">Void</span>)
     <span class="token-comment">/// Ends a pause early. Everybody may, because it only protects more.</span>
@@ -557,14 +557,14 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 }
 
 <span class="token-comment">/// What the extension tells every app that is connected.</span>
-<span class="token-keyword">@objc package protocol</span> <span class="token-type">GuardObserverProtocol</span> {
+<span class="token-keyword">@objc public protocol</span> <span class="token-type">GuardObserverProtocol</span> {
     <span class="token-comment">/// `event` is a `LoggedEvent`. Replies whether the user was notified.</span>
     <span class="token-keyword">func</span> eventDidOccur(_ event: <span class="token-type">Data</span>, reply: <span class="token-keyword">@escaping @Sendable</span> (<span class="token-type">Bool</span>) -&gt; <span class="token-type">Void</span>)
     <span class="token-comment">/// `status` is a `GuardStatus`.</span>
     <span class="token-keyword">func</span> statusDidChange(_ status: <span class="token-type">Data</span>)
 }
 
-<span class="token-keyword">package struct</span> <span class="token-type">GuardStatus</span>: <span class="token-type">Codable</span>, <span class="token-type">Equatable</span>, <span class="token-type">Sendable</span> {
+<span class="token-keyword">public struct</span> <span class="token-type">GuardStatus</span>: <span class="token-type">Codable</span>, <span class="token-type">Equatable</span>, <span class="token-type">Sendable</span> {
     <span class="token-comment">/// `CFBundleVersion` of the extension that runs.</span>
     <span class="token-keyword">var</span> build: <span class="token-type">String</span>
     <span class="token-keyword">var</span> startDate: <span class="token-type">Date</span>
@@ -580,12 +580,12 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <summary>引擎与暂停</summary>
     <div class="details-body">
 <pre><code><span class="token-comment">/// Both guards, whatever process they live in.</span>
-<span class="token-keyword">package final class</span> <span class="token-type">GuardEngine</span>: <span class="token-type">Sendable</span> {
+<span class="token-keyword">public final class</span> <span class="token-type">GuardEngine</span>: <span class="token-type">Sendable</span> {
     <span class="token-comment">/// Does the work of a worker and never returns when the process was
     /// started as one. Call it first in `main`.</span>
-    <span class="token-keyword">package static func</span> runWorkerIfNeeded()
+    <span class="token-keyword">public static func</span> runWorkerIfNeeded()
 
-    <span class="token-keyword">package init</span>(paths: <span class="token-type">GuardPaths</span>) <span class="token-keyword">throws</span>
+    <span class="token-keyword">public init</span>(paths: <span class="token-type">GuardPaths</span>) <span class="token-keyword">throws</span>
 }
 
 <span class="token-comment">/// A time in which nothing is stopped, only written down.</span>
@@ -716,7 +716,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>11 条，最近一条：用户批准，开始实现</summary>
+    <summary>12 条，最近一条：Interface 与 Engine 用 public，不用 package</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -733,6 +733,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-24</td><td>扩展自己请系统弹密码框，否掉「app 验证完告诉扩展」</td><td>agent 可以绕过 app 直接连扩展</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>命令行照旧读写文件，不走扩展的服务</td><td><code>sudo</code> 本来就能写这些文件，多一条路没有好处；扩展坏了它还能用</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>用户批准，开始实现</td><td>可选工序：每步交给新开的 subagent；几步同时做没用，步骤大多前后相依</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>Interface 与 Engine 用 <code>public</code>，不用 <code>package</code></td><td>Xcode 工程里的 app 与扩展不在包里，看不到 <code>package</code> 声明；Core 本来就是 <code>public</code></td></tr>
       </tbody>
     </table>
     </div>

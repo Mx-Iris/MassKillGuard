@@ -12,6 +12,7 @@
 
 set -eu
 directory=${0:A:h}
+package=$directory/MassKillGuardPackage
 label=local.mass-kill-guard
 program=/Library/PrivilegedHelperTools/$label
 service=/Library/LaunchDaemons/$label.plist
@@ -57,8 +58,8 @@ fi
 staging=$(mktemp -d)
 trap 'rm -r $staging' EXIT
 if [[ -z $source ]]; then
-    swift build --package-path $directory --configuration release --product mass-kill-guard
-    source=$(swift build --package-path $directory --configuration release --show-bin-path)/mass-kill-guard
+    swift build --package-path $package --configuration release --product mass-kill-guard
+    source=$(swift build --package-path $package --configuration release --show-bin-path)/mass-kill-guard
 fi
 cp $source $staging/mass-kill-guard
 plutil -create xml1 $staging/entitlements.plist

@@ -1,5 +1,7 @@
 import ArgumentParser
 import Foundation
+import MassKillGuardEngine
+import MassKillGuardInterface
 
 /// Lets the next mass kill happen.
 struct Allow: ParsableCommand {
@@ -71,7 +73,7 @@ struct Status: ParsableCommand {
         if let problem = store.problem {
             print("the standard settings apply: \(problem)")
         }
-        let events = EventLog(url: common.paths.log).events().filter { $0.date > Date(timeIntervalSinceNow: -7 * 86400) }
+        let events = EventLogReader(url: common.paths.log).events().filter { $0.date > Date(timeIntervalSinceNow: -7 * 86400) }
         func count(_ outcome: LoggedEvent.Outcome) -> Int {
             events.count { $0.outcome == outcome }
         }
@@ -92,7 +94,7 @@ struct Log: ParsableCommand {
     var json = false
 
     func run() throws {
-        for event in EventLog(url: common.paths.log).events().suffix(max(number, 0)) {
+        for event in EventLogReader(url: common.paths.log).events().suffix(max(number, 0)) {
             if json {
                 let encoder = JSONEncoder()
                 encoder.dateEncodingStrategy = .iso8601

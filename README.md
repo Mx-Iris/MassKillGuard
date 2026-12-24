@@ -17,7 +17,7 @@ Too much means five different programs, two conversations with coding agents, or
 
 - macOS 26 or later, with System Integrity Protection turned off. The guard uses Endpoint Security, and without a provisioning profile from Apple macOS only runs such a program when protection is off.
 - Xcode 26 or later to build it.
-- [swift-endpoint-security](https://github.com/Mx-Iris/swift-endpoint-security), expected at the path in `Package.swift`.
+- [swift-endpoint-security](https://github.com/Mx-Iris/swift-endpoint-security), expected at the path in `MassKillGuardPackage/Package.swift`.
 
 ## Installation
 

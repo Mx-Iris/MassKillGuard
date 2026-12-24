@@ -1,28 +1,7 @@
-import Foundation
+public import Foundation
 import FoundationToolbox
 import os
-import MassKillGuardCore
-
-/// The settings of the guard.
-struct GuardConfiguration: Codable, Equatable, Sendable {
-    /// What to do about too many signals.
-    enum SignalMode: String, Codable, Sendable {
-        /// Write down what would be stopped, and let it happen.
-        case observe
-        case enforce
-    }
-
-    var policy = KillPolicy()
-    var signalMode = SignalMode.observe
-
-    init() {}
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        policy = try container.decodeIfPresent(KillPolicy.self, forKey: .policy) ?? KillPolicy()
-        signalMode = try container.decodeIfPresent(SignalMode.self, forKey: .signalMode) ?? .observe
-    }
-}
+public import MassKillGuardInterface
 
 /// Thrown instead of replacing settings that cannot be understood.
 struct InvalidConfiguration: Error, CustomStringConvertible {
@@ -36,7 +15,7 @@ struct InvalidConfiguration: Error, CustomStringConvertible {
 
 /// Keeps the settings and reads them again when the file changes.
 @Loggable(subsystem: "local.mass-kill-guard")
-final class ConfigurationStore: Sendable {
+public final class ConfigurationStore: Sendable {
     private struct State {
         var configuration = GuardConfiguration()
         var modificationTime: timespec?
@@ -46,13 +25,13 @@ final class ConfigurationStore: Sendable {
     private let url: URL
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    init(url: URL) {
+    public init(url: URL) {
         self.url = url
     }
 
     /// The settings of the file, or the standard ones when there is none or it
     /// cannot be understood.
-    var current: GuardConfiguration {
+    public var current: GuardConfiguration {
         var status = stat()
         let modificationTime = stat(url.path, &status) == 0 ? status.st_mtimespec : nil
         return state.withLock { state in
@@ -66,7 +45,7 @@ final class ConfigurationStore: Sendable {
     }
 
     /// Why the settings of the file do not apply, if they do not.
-    var problem: String? {
+    public var problem: String? {
         _ = current
         return state.withLock(\.problem)
     }
@@ -87,7 +66,7 @@ final class ConfigurationStore: Sendable {
     ///
     /// - Throws: When the file cannot be understood. Writing it would lose what
     ///   somebody has set there.
-    func update(_ change: (inout GuardConfiguration) -> Void) throws {
+    public func update(_ change: (inout GuardConfiguration) -> Void) throws {
         var configuration = GuardConfiguration()
         if FileManager.default.fileExists(atPath: url.path) {
             do {

@@ -1,6 +1,6 @@
 # Draft - 图形界面与系统扩展
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: Mx-Iris
 - **创建日期**: 2026-12-24
 - **最后更新**: 2026-12-24
@@ -282,7 +282,7 @@
 
 ```swift
 /// What the app can ask the extension.
-@objc package protocol GuardServiceProtocol {
+@objc public protocol GuardServiceProtocol {
     /// Replies with a `GuardStatus`. Everybody may ask.
     func status(reply: @escaping @Sendable (Data) -> Void)
     /// Ends a pause early. Everybody may, because it only protects more.
@@ -297,14 +297,14 @@
 }
 
 /// What the extension tells every app that is connected.
-@objc package protocol GuardObserverProtocol {
+@objc public protocol GuardObserverProtocol {
     /// `event` is a `LoggedEvent`. Replies whether the user was notified.
     func eventDidOccur(_ event: Data, reply: @escaping @Sendable (Bool) -> Void)
     /// `status` is a `GuardStatus`.
     func statusDidChange(_ status: Data)
 }
 
-package struct GuardStatus: Codable, Equatable, Sendable {
+public struct GuardStatus: Codable, Equatable, Sendable {
     /// `CFBundleVersion` of the extension that runs.
     var build: String
     var startDate: Date
@@ -320,12 +320,12 @@ package struct GuardStatus: Codable, Equatable, Sendable {
 
 ```swift
 /// Both guards, whatever process they live in.
-package final class GuardEngine: Sendable {
+public final class GuardEngine: Sendable {
     /// Does the work of a worker and never returns when the process was
     /// started as one. Call it first in `main`.
-    package static func runWorkerIfNeeded()
+    public static func runWorkerIfNeeded()
 
-    package init(paths: GuardPaths) throws
+    public init(paths: GuardPaths) throws
 }
 
 /// A time in which nothing is stopped, only written down.
@@ -390,7 +390,7 @@ app 需要 `com.apple.developer.system-extension.install`，扩展需要 `com.ap
 1. **拆包，行为不变** —— 移动现有的包，拆出 `Interface`、`Engine`、`GuardEngine`
    - 依赖：无
    - 行为：`daemon` 照旧拦 `pkill`；子进程照旧比对正则；命令行输出一个字不变
-   - 验收：`run-virtual-machine-checks.zsh` 在 26.6.2 上加 `--allow-dangerous` 跑 → 退出码 0，26 项真实检查与 63 项单元测试全过
+   - 验收：`run-virtual-machine-checks.zsh` 在 26.6.2 上加 `--allow-dangerous` 跑 → 退出码 0，26 项真实检查与 66 项单元测试全过
    - 证据：
 2. **限时暂停** —— `Pause`、两层的判断顺序、`pause` / `resume`
    - 依赖：步骤 1
@@ -466,3 +466,4 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-24 | 扩展自己请系统弹密码框，否掉「app 验证完告诉扩展」 | agent 可以绕过 app 直接连扩展 |
 | 2026-12-24 | 命令行照旧读写文件，不走扩展的服务 | `sudo` 本来就能写这些文件，多一条路没有好处；扩展坏了它还能用 |
 | 2026-12-24 | 用户批准，开始实现 | 可选工序：每步交给新开的 subagent；几步同时做没用，步骤大多前后相依 |
+| 2026-12-24 | Interface 与 Engine 用 `public`，不用 `package` | Xcode 工程里的 app 与扩展不在包里，看不到 `package` 声明；Core 本来就是 `public` |
