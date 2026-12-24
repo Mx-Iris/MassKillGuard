@@ -104,6 +104,23 @@ struct ExtensionActivationTests {
         }
     }
 
+    @Test("one that was turned off or active can be gone, so the system has to be asked again")
+    func deletedAfterTurningItOff() throws {
+        var activation = try activation()
+        #expect(!activation.mayBeOutdated)
+        _ = try activation.needsActivation(given: [Copy(version: version("2026.1224.2105"), isEnabled: true)])
+        #expect(activation.mayBeOutdated)
+        _ = try activation.needsActivation(given: [Copy(version: version("2026.1224.2105"), isEnabled: false)])
+        #expect(activation.state == .waitingForApproval)
+        #expect(activation.mayBeOutdated)
+
+        // Otherwise the app would send the user to a switch that is not there any more.
+        let isNeeded = activation.needsActivation(given: [])
+        #expect(!isNeeded)
+        #expect(activation.state == .notInstalled)
+        #expect(!activation.mayBeOutdated)
+    }
+
     @Test("when nobody can tell what the system has, one that was installed before is not asked for again")
     func installedWithoutKnowing() throws {
         var activation = try ExtensionActivation(bundledVersion: version("2026.1224.2105"), installedVersion: version("2026.1224.2105"))

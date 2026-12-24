@@ -92,6 +92,21 @@ struct ConfigurationStoreTests {
         }
         #expect(try Data(contentsOf: directory.paths.configuration) == Data(text.utf8))
     }
+
+    @Test("settings that are there but cannot be read are a problem too, and only none at all are fine")
+    func unreadable() throws {
+        let directory = try TemporaryDirectory()
+        let url = directory.paths.configuration
+        #expect(ConfigurationStore(url: url).problem == nil)
+        // Whatever the reason is, somebody who has set something has to find out.
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let store = ConfigurationStore(url: url)
+        #expect(store.current == GuardConfiguration())
+        #expect(store.problem?.hasPrefix(url.path) == true)
+        #expect(throws: InvalidConfiguration.self) {
+            try store.update { $0.signalMode = .enforce }
+        }
+    }
 }
 
 @Suite("The log")
@@ -159,7 +174,7 @@ struct EventLogTests {
         #expect(event(1).shortCommand == #"pkill -f 'a "b" \ c'"#)
         var escaping = event(1)
         escaping.commandLine = ["pkill", "a\u{1B}[2Kb\n"]
-        #expect(escaping.shortCommand == #"pkill a\u{1b}[2Kb\u{a}"#)
+        #expect(escaping.shortCommand == #"pkill a\u{1b}[2Kb"#)
         #expect(event(1).summary == "3 processes of 2 programs")
     }
 
@@ -190,6 +205,26 @@ struct EventLogTests {
         var event = event(1)
         event.commandLine = commandLine
         #expect(event.command == expected)
+    }
+
+    @Test("the short command has the lines of a script in one", arguments: [
+        ("for a in b; do\n    kill $a\ndone", "zsh -c 'for a in b; do kill $a done'"),
+        ("kill 1\r\n\r\n\tkill 2\n", "zsh -c 'kill 1 kill 2'"),
+        // Without lines everything counts, for instance for a pattern.
+        (" a  b ", "zsh -c ' a  b '"),
+        ("\n", "zsh -c ''"),
+    ])
+    func lines(script: String, expected: String) {
+        var event = event(1)
+        event.commandLine = ["zsh", "-c", script]
+        #expect(event.shortCommand == expected)
+    }
+
+    @Test("the short command says that something is missing even when it has become short")
+    func manyEmptyLines() {
+        var event = event(1)
+        event.commandLine = ["zsh", "-c", "kill 1" + String(repeating: "\n", count: 200) + "kill 2"]
+        #expect(event.shortCommand == "zsh -c 'kill 1'…")
     }
 
     @Test("only the short command is cut off")
