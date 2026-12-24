@@ -181,7 +181,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h1><span class="proposal-number">Draft</span> 防大批量杀进程的后台工具：初始设计</h1>
   <dl class="meta">
     <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
-    <div><dt>最后更新</dt><dd>2026-12-23</dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-24</dd></div>
     <div><dt>项目类型</dt><dd>App（命令行与后台服务）</dd></div>
     <div><dt>原文</dt><dd><code>draft-mass-kill-guard-initial-design.md</code></dd></div>
   </dl>
@@ -589,14 +589,14 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 <section id="follow-ups">
   <h2>后续项</h2>
 <ul>
-<li><strong>装到公司那台</strong>：要等 swift-endpoint-security 有远端可拉，由用户决定何时发布。</li>
+<li><strong>装到公司那台</strong>：swift-endpoint-security 已有私有远端，那台有了两个仓库的检出就能装；要不要装由用户决定。</li>
 <li><strong>告诉 agent 为什么被拦</strong>：agent 只看得到 <code>Killed: 9</code>。可以加一个 hook，在命令以 137 结束时查日志、把原因讲给它。先看通知够不够用。</li>
 </ul>
 </section>
 
 <section id="log">
   <h2>决策日志</h2>
-<details><summary>16 条，最近一条：实现完成，待用户看过后收尾</summary><div class="details-body">
+<details><summary>17 条，最近一条：建 GitHub 私有仓库并推送 main</summary><div class="details-body">
 <div class="table-wrap"><table><thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead><tbody>
 <tr><td>2026-12-23</td><td>Created as Draft</td><td>一条写错的 <code>pkill</code> 杀掉 260 个进程，现有的命令行拦截看不到脚本里的</td></tr>
 <tr><td>2026-12-23</td><td>单独做一个工具，要能拦，不只是记录</td><td>用户选择</td></tr>
@@ -614,6 +614,7 @@ Pane w7:pG in ~/Projects/Example. To allow it: sudo mass-kill-guard allow
 <tr><td>2026-12-23</td><td>日志用 FrameworkToolbox 的宏写进系统日志</td><td>全局规则；大小由系统管，普通用户灌不满磁盘</td></tr>
 <tr><td>2026-12-23</td><td>规则的数字写 0 表示关掉</td><td>按字面比较会变成拒绝一切</td></tr>
 <tr><td>2026-12-23</td><td>实现完成，待用户看过后收尾</td><td>7 步与事故重演都已验证；装到 Ultra 上由用户自己运行安装命令。配套文档为使用指南、实现说明、已裁决的审查发现；没有需要登记的新术语</td></tr>
+<tr><td>2026-12-24</td><td>建 GitHub 私有仓库并推送 <code>main</code></td><td>用户选择，让两台 Mac 的代码一致，取代「只提交到本地仓库」；swift-endpoint-security 同时有了远端</td></tr>
 </tbody></table></div>
 </div></details>
 </section>

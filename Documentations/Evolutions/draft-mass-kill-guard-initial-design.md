@@ -3,10 +3,10 @@
 - **状态**: In Progress
 - **作者**: Mx-Iris
 - **创建日期**: 2026-12-23
-- **最后更新**: 2026-12-23
+- **最后更新**: 2026-12-24
 - **所属愿景**: 无
 - **关联提案**: swift-endpoint-security 的 0001（Endpoint Security 的 Swift 封装），本工具是它的第一个使用者
-- **实现分支 / PR**: `feature/mass-kill-guard-initial-design`（本地）
+- **实现分支 / PR**: `feature/mass-kill-guard-initial-design`，已快进合进 `main`
 - **配套文档**: [使用指南](../Guides/UsingMassKillGuard.md)、[实现说明](../Internal/MassKillGuardImplementation.md)
 - **网页版**: 同目录同名的 `.html`
 
@@ -391,7 +391,7 @@ C2. **检查点：装到 Ultra 上** —— 依赖：步骤 7
 
 ## 后续项
 
-- **装到公司那台**：要等 swift-endpoint-security 有远端可拉，由用户决定何时发布。
+- **装到公司那台**：swift-endpoint-security 已有私有远端，那台有了两个仓库的检出就能装；要不要装由用户决定。
 - **告诉 agent 为什么被拦**：agent 只看得到 `Killed: 9`。可以加一个 hook，在命令以 137 结束时查日志、把原因讲给它。先看通知够不够用。
 
 ## 决策日志
@@ -414,3 +414,4 @@ C2. **检查点：装到 Ultra 上** —— 依赖：步骤 7
 | 2026-12-23 | 日志用 FrameworkToolbox 的宏写进系统日志 | 全局规则；大小由系统管，普通用户灌不满磁盘 |
 | 2026-12-23 | 规则的数字写 0 表示关掉 | 按字面比较会变成拒绝一切 |
 | 2026-12-23 | 实现完成，待用户看过后收尾 | 7 步与事故重演都已验证；装到 Ultra 上由用户自己运行安装命令。配套文档为使用指南、实现说明、已裁决的审查发现；没有需要登记的新术语 |
+| 2026-12-24 | 建 GitHub 私有仓库并推送 `main` | 用户选择，让两台 Mac 的代码一致，取代「只提交到本地仓库」；swift-endpoint-security 同时有了远端 |
