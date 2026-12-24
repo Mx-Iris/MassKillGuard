@@ -428,11 +428,12 @@ C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖�
    - 验收：26.6.2 上 `mass-kill-guard-checks --installed` 加危险检查 → 退出码 0，包括重演事故（本会结束 52 个进程，一个都不死）与恶意正则
    - 证据：`21f5c3d` 上 `run-virtual-machine-checks.zsh vm@… --installed --allow-dangerous` → 退出码 0，`38 passed, 0 failed`；重演事故那项 `PASS  the command of the accident ends nothing`；按设计跳过 2 项（都要拿没有守卫的机器作对照）
 
-5. **菜单栏与引导** —— `AppCore`、`StatusItemController`、`MainWindowController`、`SetupViewController`
+5. **菜单栏与引导**（已验证） —— `AppCore`、`StatusItemController`、`MainWindowController`、`SetupViewController`
    - 依赖：步骤 4
    - 行为：四种状态各有图标；扩展停掉后 5 秒内变成「没在运行」，回来后自动连上；引导的每一项随真实状态变化；退出 app 后照样拦
    - 验收：`GuardModel`、`SetupModel` 的单元测试；四种状态的窗口与菜单截图；退出 app 后 `pkill` 仍被拦
-   - 证据：
+   - 证据：`852e034` 上单元测试 39 + 54 + 80 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，13 项 PASS，包括 `it connects again after a crash of the extension, and says in time that it was away`、`without the app a mass kill is stopped all the same`
+   - 截图：四种状态的窗口深浅各一份，文字没有截断，图标分得清；要你看：从菜单栏打开窗口是不是在最前面，「Open System Settings」是不是直接到对应的那一页
 6. **记录窗口** —— `EventListModel`、列表与详情
    - 依赖：步骤 5
    - 行为：新事件不用刷新就出现在最上面；筛选只留选中的结果；详情列出每种程序几个；没有记录时显示空状态；日志有 10 MB 时窗口仍能打开
