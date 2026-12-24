@@ -64,9 +64,11 @@ public final class ConfigurationStore: Sendable {
 
     /// Changes the settings in the file.
     ///
-    /// - Throws: When the file cannot be understood. Writing it would lose what
-    ///   somebody has set there.
-    public func update(_ change: (inout GuardConfiguration) -> Void) throws {
+    /// - Parameter change: Gets the settings that are in the file by now. When it
+    ///   throws, the file stays as it is.
+    /// - Throws: Also when the file cannot be understood. Writing it would lose
+    ///   what somebody has set there.
+    public func update(_ change: (inout GuardConfiguration) throws -> Void) throws {
         var configuration = GuardConfiguration()
         if FileManager.default.fileExists(atPath: url.path) {
             do {
@@ -75,7 +77,7 @@ public final class ConfigurationStore: Sendable {
                 throw InvalidConfiguration(path: url.path, reason: "\(error)")
             }
         }
-        change(&configuration)
+        try change(&configuration)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try url.write(encoder.encode(configuration))

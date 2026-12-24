@@ -306,6 +306,9 @@
 }
 
 public struct GuardStatus: Codable, Equatable, Sendable {
+    /// Grows with every change. Of two statuses the one with the lower
+    /// revision is outdated, whatever order they arrive in.
+    var revision: Int
     /// `CFBundleVersion` of the extension that runs.
     var build: String
     var startDate: Date
@@ -316,6 +319,8 @@ public struct GuardStatus: Codable, Equatable, Sendable {
     var nextKillAllowedUntil: Date?
 }
 ```
+
+app 端要守的约定：连上后先问一次 `status`；忽略 `revision` 比手上小的状态，重连后重新开始比；每个 `eventDidOccur` 尽快答复，没答复之前收不到别的事件和状态；收到 `statusDidChange` 就重读一次日志，状态没变也要读，因为它可能表示中间漏了事件；只保持一个连接（每个用户最多 8 个，总共 64 个）。
 
 引擎与暂停：
 
@@ -336,7 +341,9 @@ public struct Pause: Sendable {
 
     public init(url: URL)
 
-    public func begin(until date: Date) throws
+    /// The start is written down too, so that a clock that is set back to before
+    /// it does not extend the pause.
+    public func begin(until end: Date, at start: Date = Date()) throws
     public func end() throws
     /// When the pause ends, or `nil` when there is none. A date further away
     /// than `longest` does not count: the clock was changed.
@@ -356,7 +363,7 @@ public struct Pause: Sendable {
 ]
 ```
 
-核验在扩展里做：`AuthorizationCreateFromExternalForm`，先不带标志问一次，已经有权的一律拒绝（有办法做出不过期的凭据），再以 `[.extendRights, .destroyRights, .interactionAllowed]` 调 `AuthorizationCopyRights`，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程；已有一个密码框开着时，新的请求立刻被拒。
+核验在扩展里做：`AuthorizationCreateFromExternalForm`，先不带标志问一次，已经有权的一律拒绝（有办法做出不过期的凭据），再以 `[.extendRights, .destroyRights, .interactionAllowed]` 调 `AuthorizationCopyRights`，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程；已有一个密码框开着时，新的请求立刻被拒；发起请求的 app 断开后，它的密码框作废，输对了也不写。改设置的提示由扩展写明增减了什么；等密码期间设置被别处改过，就不写。
 
 签名由 `install.sh` 做，不交给 Xcode：没有团队时，Xcode 拒绝给带受限权限的 target 签名（推测，步骤 4 确认）。工程用 `CODE_SIGNING_ALLOWED=NO` 编译，再由内到外临时签名：`Contents/Frameworks/*` → 扩展（带 `endpoint-security.client`）→ app（带 `system-extension.install`）。版本号用编译时刻，形如 `2026.1224.2105`，app 与扩展相同。
 
@@ -472,3 +479,4 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-24 | 暂停中循环 `kill` 不整批豁免，每个信号都重新看暂停 | 豁免了的话，一个不停的循环在暂停结束后永远拦不住 |
 | 2026-12-24 | 「不带凭据请求放行」的实测从步骤 3 挪到步骤 4 | 对外的服务要由系统注册，装成扩展之前没有人连得上 |
 | 2026-12-24 | 不防「假的 app 谎称已经通知」 | agent 与用户是同一个登录用户，分不出来；被压下的只是通知，拦截与日志不受影响 |
+| 2026-12-24 | 暂停与放行的文件记下开始时刻 | 只记结束的话，时钟往回拨会让过期的又生效、或拖得更长。拨回到起止之间时剩下的那段仍有效，最多到原定的结束，不再处理 |

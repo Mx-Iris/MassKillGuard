@@ -47,11 +47,10 @@ enum UserNotifier {
 
     /// The user at the screen, or `nil` at the login window.
     private static func loggedInUser() -> (identifier: uid_t, name: String)? {
-        var status = stat()
-        guard stat("/dev/console", &status) == 0, status.st_uid != 0, let entry = getpwuid(status.st_uid) else {
+        guard let identifier = ConsoleUser.identifier, let entry = getpwuid(identifier) else {
             return nil
         }
-        return (status.st_uid, String(cString: entry.pointee.pw_name))
+        return (identifier, String(cString: entry.pointee.pw_name))
     }
 
     private static func show(title: String, body: String, to user: (identifier: uid_t, name: String)) {

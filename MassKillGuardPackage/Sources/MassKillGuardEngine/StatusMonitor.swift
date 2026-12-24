@@ -10,26 +10,29 @@ import MassKillGuardInterface
 /// The variables are only used on the queue.
 final class StatusMonitor: @unchecked Sendable {
     private let queue = DispatchQueue(label: "MassKillGuard.status")
-    private let directories: [URL]
+    private let files: [URL]
     private let isNeeded: @Sendable () -> Bool
     private let currentStatus: @Sendable () -> GuardStatus
     private let onChange: @Sendable (GuardStatus) -> Void
 
     /// `nil` while nobody listens.
     private var lastStatus: GuardStatus?
-    private var watchers: [DirectoryWatcher] = []
+    /// The one of the last status. Never goes back.
+    private var revision = 0
+    private var watchers: [FileWatcher] = []
     private var timer: (any DispatchSourceTimer)?
 
     /// - Parameters:
-    ///   - directories: Where the files are that the status depends on.
+    ///   - files: The files that the status depends on, and their directories.
     ///   - isNeeded: Whether anybody listens.
+    ///   - currentStatus: Returns the status. Its revision does not matter.
     ///   - onChange: Called on a queue of the monitor, and only with a status
-    ///     that is different from the one before.
+    ///     that is different from the one before. It must not wait for anything.
     init(
-        directories: [URL], isNeeded: @escaping @Sendable () -> Bool, currentStatus: @escaping @Sendable () -> GuardStatus,
+        files: [URL], isNeeded: @escaping @Sendable () -> Bool, currentStatus: @escaping @Sendable () -> GuardStatus,
         onChange: @escaping @Sendable (GuardStatus) -> Void
     ) {
-        self.directories = directories
+        self.files = files
         self.isNeeded = isNeeded
         self.currentStatus = currentStatus
         self.onChange = onChange
@@ -46,6 +49,17 @@ final class StatusMonitor: @unchecked Sendable {
         queue.async { self.reconsider() }
     }
 
+    /// Calls `body` with the status before this returns.
+    ///
+    /// It takes turns with `onChange`, so whatever comes later is newer. The
+    /// caller waits for its turn on purpose: an app that asks again and again
+    /// only holds up itself.
+    ///
+    /// - Parameter body: Must not wait for anything, nor call the monitor.
+    func withCurrentStatus(_ body: (GuardStatus) -> Void) {
+        queue.sync { body(refresh()) }
+    }
+
     private func reconsider() {
         guard isNeeded() else {
             watchers.forEach { $0.cancel() }
@@ -58,24 +72,34 @@ final class StatusMonitor: @unchecked Sendable {
         guard lastStatus == nil else {
             return
         }
-        let status = currentStatus()
+        revision += 1
+        var status = currentStatus()
+        status.revision = revision
         lastStatus = status
-        watchers = directories.map { directory in
-            DirectoryWatcher(directory: directory, queue: queue) { [weak self] in self?.refresh() }
+        watchers = files.map { file in
+            FileWatcher(url: file, queue: queue) { [weak self] in self?.refresh() }
         }
         scheduleRefresh(for: status)
     }
 
-    private func refresh() {
-        guard lastStatus != nil else {
-            return
+    /// Looks at everything again, and tells when something is different.
+    @discardableResult
+    private func refresh() -> GuardStatus {
+        watchers.forEach { $0.follow() }
+        var status = currentStatus()
+        status.revision = revision
+        // An app can ask just when it goes away.
+        guard let lastStatus else {
+            return status
         }
-        let status = currentStatus()
-        scheduleRefresh(for: status)
         if status != lastStatus {
-            lastStatus = status
+            revision += 1
+            status.revision = revision
+            self.lastStatus = status
             onChange(status)
         }
+        scheduleRefresh(for: status)
+        return status
     }
 
     /// Looks again when the next thing runs out.

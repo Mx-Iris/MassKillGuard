@@ -7,15 +7,16 @@ public struct Pause: Sendable {
 
     var url: URL
 
-    /// - Parameter url: The file that holds the end of the pause.
+    /// - Parameter url: The file that holds the beginning and the end of the
+    ///   pause.
     public init(url: URL) {
         self.url = url
     }
 
-    /// Stops nothing until `date`, which must not be further away than
-    /// `longest`. Replaces a pause that has begun already.
-    public func begin(until date: Date) throws {
-        try url.write(Data(String(date.timeIntervalSince1970).utf8))
+    /// Stops nothing from `start` until `date`, which must not be further away
+    /// than `longest`. Replaces a pause that has begun already.
+    public func begin(until date: Date, at start: Date = Date()) throws {
+        try StoredPeriod(from: start, to: date).write(to: url)
     }
 
     /// Ends the pause early, if there is one.
@@ -27,12 +28,13 @@ public struct Pause: Sendable {
 
     /// When the pause ends, or `nil` when there is none at `date`.
     ///
-    /// An end further away than `longest` does not count: the clock was changed.
+    /// A pause that would only begin later does not count: the clock was set
+    /// back. Neither does one that is longer than `longest`.
     public func endDate(at date: Date = Date()) -> Date? {
-        guard let text = try? String(contentsOf: url, encoding: .utf8), let end = Double(text) else {
+        guard let period = StoredPeriod(contentsOf: url), period.start != nil,
+              period.contains(date, longest: Self.longest), date.timeIntervalSince1970 < period.end else {
             return nil
         }
-        let remaining = end - date.timeIntervalSince1970
-        return remaining > 0 && remaining <= Self.longest ? Date(timeIntervalSince1970: end) : nil
+        return Date(timeIntervalSince1970: period.end)
     }
 }

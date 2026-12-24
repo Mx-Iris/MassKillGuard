@@ -566,6 +566,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 }
 
 <span class="token-keyword">public struct</span> <span class="token-type">GuardStatus</span>: <span class="token-type">Codable</span>, <span class="token-type">Equatable</span>, <span class="token-type">Sendable</span> {
+    <span class="token-comment">/// Grows with every change. Of two statuses the one with the lower
+    /// revision is outdated, whatever order they arrive in.</span>
+    <span class="token-keyword">var</span> revision: <span class="token-type">Int</span>
     <span class="token-comment">/// `CFBundleVersion` of the extension that runs.</span>
     <span class="token-keyword">var</span> build: <span class="token-type">String</span>
     <span class="token-keyword">var</span> startDate: <span class="token-type">Date</span>
@@ -575,6 +578,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <span class="token-keyword">var</span> pausedUntil: <span class="token-type">Date</span>?
     <span class="token-keyword">var</span> nextKillAllowedUntil: <span class="token-type">Date</span>?
 }</code></pre>
+<p>app 端要守的约定：连上后先问一次 <code>status</code>；忽略 <code>revision</code> 比手上小的状态，重连后重新开始比；每个 <code>eventDidOccur</code> 尽快答复，没答复之前收不到别的事件和状态；收到 <code>statusDidChange</code> 就重读一次日志，状态没变也要读，因为它可能表示中间漏了事件；只保持一个连接（每个用户最多 8 个，总共 64 个）。</p>
     </div>
   </details>
   <details>
@@ -596,7 +600,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
     <span class="token-keyword">public init</span>(url: <span class="token-type">URL</span>)
 
-    <span class="token-keyword">public func</span> begin(until date: <span class="token-type">Date</span>) <span class="token-keyword">throws</span>
+    <span class="token-comment">/// The start is written down too, so that a clock that is set back to before
+    /// it does not extend the pause.</span>
+    <span class="token-keyword">public func</span> begin(until end: <span class="token-type">Date</span>, at start: <span class="token-type">Date</span> = <span class="token-type">Date</span>()) <span class="token-keyword">throws</span>
     <span class="token-keyword">public func</span> end() <span class="token-keyword">throws</span>
     <span class="token-comment">/// When the pause ends, or `nil` when there is none. A date further away
     /// than `longest` does not count: the clock was changed.</span>
@@ -614,7 +620,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <span class="token-string">"allow-root"</span>: <span class="token-keyword">false</span>, <span class="token-string">"session-owner"</span>: <span class="token-keyword">false</span>,
     <span class="token-string">"shared"</span>: <span class="token-keyword">false</span>, <span class="token-string">"timeout"</span>: <span class="token-number">0</span>,
 ]</code></pre>
-<p>核验在扩展里做：<code>AuthorizationCreateFromExternalForm</code>，先不带标志问一次，已经有权的一律拒绝（有办法做出不过期的凭据），再以 <code>[.extendRights, .destroyRights, .interactionAllowed]</code> 调 <code>AuthorizationCopyRights</code>，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程；已有一个密码框开着时，新的请求立刻被拒。</p>
+<p>核验在扩展里做：<code>AuthorizationCreateFromExternalForm</code>，先不带标志问一次，已经有权的一律拒绝（有办法做出不过期的凭据），再以 <code>[.extendRights, .destroyRights, .interactionAllowed]</code> 调 <code>AuthorizationCopyRights</code>，提示文字写明要放行什么、多久。它会等用户输密码，所以每个请求用自己的线程，不占用做决定的线程；已有一个密码框开着时，新的请求立刻被拒；发起请求的 app 断开后，它的密码框作废，输对了也不写。改设置的提示由扩展写明增减了什么；等密码期间设置被别处改过，就不写。</p>
     </div>
   </details>
   <details>
@@ -718,7 +724,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>15 条，最近一条：不防「假的 app 谎称已经通知」</summary>
+    <summary>16 条，最近一条：暂停与放行的文件记下开始时刻</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -739,6 +745,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-24</td><td>暂停中循环 <code>kill</code> 不整批豁免，每个信号都重新看暂停</td><td>豁免了的话，一个不停的循环在暂停结束后永远拦不住</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>「不带凭据请求放行」的实测从步骤 3 挪到步骤 4</td><td>对外的服务要由系统注册，装成扩展之前没有人连得上</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>不防「假的 app 谎称已经通知」</td><td>agent 与用户是同一个登录用户，分不出来；被压下的只是通知，拦截与日志不受影响</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>暂停与放行的文件记下开始时刻</td><td>只记结束的话，时钟往回拨会让过期的又生效、或拖得更长。拨回到起止之间时剩下的那段仍有效，最多到原定的结束，不再处理</td></tr>
       </tbody>
     </table>
     </div>

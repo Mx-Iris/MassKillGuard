@@ -133,16 +133,40 @@ struct PassTests {
         let pass = Pass(url: directory.paths.pass)
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(pass.endDate(at: start) == nil)
-        try pass.grant(until: start + 60)
+        try pass.grant(until: start + 60, at: start)
         #expect(pass.endDate(at: start) == start + 60)
         #expect(pass.endDate(at: start + 60) == start + 60)
         #expect(pass.endDate(at: start + 61) == nil)
         #expect(pass.use(at: start))
         #expect(pass.endDate(at: start) == nil)
-        for text in ["", "soon", "nan", "inf"] {
+        for text in ["", "soon", "nan", "inf", "1800000000 soon", "nan 1800000060", "1 2 3", "1800000000  1800000060"] {
             try directory.paths.pass.write(Data(text.utf8))
             #expect(pass.endDate(at: start) == nil)
         }
+    }
+
+    @Test("a file of the first version, which only has the end, still counts")
+    func earlierFormat() throws {
+        let directory = try TemporaryDirectory()
+        let pass = Pass(url: directory.paths.pass)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        try directory.paths.pass.write(Data("1800000060.0".utf8))
+        #expect(pass.endDate(at: start) == start + 60)
+        #expect(pass.endDate(at: start + 61) == nil)
+        #expect(pass.use(at: start))
+        #expect(!pass.use(at: start))
+    }
+
+    @Test("a clock that is set back to before its beginning does not bring it back")
+    func clock() throws {
+        let directory = try TemporaryDirectory()
+        let pass = Pass(url: directory.paths.pass)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        try pass.grant(until: start + 60, at: start)
+        #expect(pass.endDate(at: start - 1) == nil)
+        #expect(!pass.use(at: start - 1))
+        // Whoever has tried has used it up, whatever the clock says later.
+        #expect(!pass.use(at: start + 1))
     }
 
     @Test("it runs out")
@@ -174,7 +198,7 @@ struct PauseTests {
     @Test("it lasts until its end and then is over by itself")
     func expiry() throws {
         let end = start + 900
-        try pause.begin(until: end)
+        try pause.begin(until: end, at: start)
         #expect(pause.endDate(at: start) == end)
         #expect(pause.endDate(at: start + 899) == end)
         #expect(pause.endDate(at: end) == nil)
@@ -183,33 +207,45 @@ struct PauseTests {
 
     @Test("another process sees it too, for instance the guard after a restart")
     func persistence() throws {
-        try pause.begin(until: start + 900)
+        try pause.begin(until: start + 900, at: start)
         #expect(Pause(url: directory.paths.pause).endDate(at: start) == start + 900)
     }
 
-    @Test("it lasts an hour at most, so a clock that is set back does not extend it")
+    @Test("it lasts an hour at most, and a longer one does not count later either")
     func longest() throws {
-        try pause.begin(until: start + 3600)
+        try pause.begin(until: start + 3600, at: start)
         #expect(pause.endDate(at: start) == start + 3600)
+        try pause.begin(until: start + 3601, at: start)
+        #expect(pause.endDate(at: start) == nil)
+        #expect(pause.endDate(at: start + 10) == nil)
+    }
+
+    @Test("a clock that is set back to before its beginning does not bring it back or extend it")
+    func clock() throws {
+        try pause.begin(until: start + 900, at: start)
         #expect(pause.endDate(at: start - 1) == nil)
+        #expect(pause.endDate(at: start - 2000) == nil)
     }
 
     @Test("a new one replaces the one before, also with an earlier end")
     func replacement() throws {
-        try pause.begin(until: start + 900)
-        try pause.begin(until: start + 60)
+        try pause.begin(until: start + 900, at: start)
+        try pause.begin(until: start + 60, at: start)
         #expect(pause.endDate(at: start) == start + 60)
     }
 
     @Test("it can be ended early, and ending none is no mistake")
     func ending() throws {
         try pause.end()
-        try pause.begin(until: start + 900)
+        try pause.begin(until: start + 900, at: start)
         try pause.end()
         #expect(pause.endDate(at: start) == nil)
     }
 
-    @Test("a file that makes no sense is no pause", arguments: ["", "soon", "nan", "inf", "-inf", "1800000900 "])
+    @Test("a file that makes no sense is no pause", arguments: [
+        "", "soon", "nan", "inf", "-inf", "1800000900 ", "1800000900", "1800000000 soon", "nan 1800000900", "-inf 1800000900",
+        "1800000000 1800000900 1800000900",
+    ])
     func damage(text: String) throws {
         try directory.paths.pause.write(Data(text.utf8))
         #expect(pause.endDate(at: start) == nil)
@@ -217,7 +253,7 @@ struct PauseTests {
 
     @Test("everybody can read it, and only its owner can change it")
     func permissions() throws {
-        try pause.begin(until: start + 900)
+        try pause.begin(until: start + 900, at: start)
         let attributes = try FileManager.default.attributesOfItem(atPath: directory.paths.pause.path)
         #expect(attributes[.posixPermissions] as? Int == 0o644)
     }

@@ -9,30 +9,6 @@ import Testing
 
 // MARK: - Support
 
-/// Remembers what happened on whatever thread.
-private final class Recorder<Value: Sendable>: Sendable {
-    private let state = OSAllocatedUnfairLock(initialState: [Value]())
-
-    var values: [Value] {
-        state.withLock { $0 }
-    }
-
-    func add(_ value: Value) {
-        state.withLock { $0.append(value) }
-    }
-}
-
-/// Waits until something is true that another thread sees to.
-private func eventually(_ condition: () -> Bool) async -> Bool {
-    for _ in 0 ..< 1000 {
-        if condition() {
-            return true
-        }
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-    return condition()
-}
-
 /// Stands in for the password dialog.
 private final class FakeGate: AuthorizationVerifying {
     /// What the user was asked for.
@@ -111,6 +87,11 @@ private final class FakeApp: NSObject, GuardObserverProtocol, Sendable {
         }
     }
 
+    /// Comes to itself and answers what it has left open.
+    func answerPending() {
+        pendingReplies.removeAll().forEach { $0(true) }
+    }
+
     func status() async throws -> GuardStatus {
         let data: Data = try await withCheckedThrowingContinuation { continuation in
             let proxy = connection.remoteObjectProxyWithErrorHandler { continuation.resume(throwing: $0) }
@@ -157,15 +138,21 @@ private final class ServiceFixture {
         directory.paths
     }
 
-    /// - Parameter answerTime: So long that a test fails if it has to wait for it,
-    ///   unless it says otherwise.
-    init(gate: FakeGate = FakeGate(), answerTime: TimeInterval = 600) throws {
+    /// - Parameters:
+    ///   - answerTime: So long that a test fails if it has to wait for it, unless
+    ///     it says otherwise.
+    ///   - consoleUser: Who is at the screen. By default whoever runs the tests,
+    ///     as all apps belong to them.
+    init(
+        gate: FakeGate = FakeGate(), answerTime: TimeInterval = 600, limits: ConnectionLimits = ConnectionLimits(),
+        consoleUser: uid_t? = geteuid()
+    ) throws {
         let directory = try TemporaryDirectory()
         let listener = NSXPCListener.anonymous()
         let configuration = ConfigurationStore(url: directory.paths.configuration)
         let host = GuardServiceHost(
             listener: listener, paths: directory.paths, configuration: configuration, build: "2026.1224.2105",
-            gate: gate, answerTime: answerTime
+            gate: gate, answerTime: answerTime, limits: limits, consoleUser: { consoleUser }
         )
         let fallbacks = Recorder<LoggedEvent>()
         context = GuardContext(paths: directory.paths, configuration: configuration, service: host) { fallbacks.add($0) }
@@ -180,6 +167,11 @@ private final class ServiceFixture {
     deinit {
         apps.forEach { $0.disconnect() }
         host.invalidate()
+    }
+
+    /// Waits until an app has got so many events and answered all of them.
+    func hasSettled(_ app: FakeApp, after count: Int) async -> Bool {
+        await eventually { app.events.values.count == count && host.busyPeerCount == 0 }
     }
 
     func connect(answer: FakeApp.Answer = .isNotified) async throws -> FakeApp {
@@ -264,7 +256,7 @@ struct ServiceRequestTests {
         settings.signalMode = .enforce
         let data = try GuardService.encode(settings)
         #expect(await app.failure { $0.apply(data, authorization: credential, reply: $1) } == nil)
-        #expect(service.gate.prompts.values == ["This changes the settings: stop other signals too, stop at 9 programs."])
+        #expect(service.gate.prompts.values == ["This changes the settings: stop other signals too; stop at 9 programs."])
         #expect(try await app.status().configuration == settings)
     }
 
@@ -355,12 +347,123 @@ struct ServiceRequestTests {
         let handler = GuardRequestHandler(paths: paths, configuration: configuration, build: "", gate: gate)
         let data = try GuardService.encode(GuardConfiguration())
         let error: GuardServiceError? = await withCheckedContinuation { continuation in
-            handler.apply(data, authorization: credential) { error in
+            handler.apply(data, authorization: credential, from: RequestOrigin()) { error in
                 continuation.resume(returning: error.map { GuardServiceError(received: $0) })
             }
         }
         #expect(error?.code == .failed)
         #expect(try Data(contentsOf: paths.configuration) == text)
+    }
+
+    @Test("settings that somebody else changes while the password is entered stay as they are then")
+    func settingsThatChange() async throws {
+        let directory = try TemporaryDirectory()
+        let paths = directory.paths
+        let gate = FakeGate { _ in
+            // As the command line does it.
+            try ConfigurationStore(url: paths.configuration).update { $0.policy.programLimit = 3 }
+        }
+        let handler = GuardRequestHandler(
+            paths: paths, configuration: ConfigurationStore(url: paths.configuration), build: "", gate: gate
+        )
+        var settings = GuardConfiguration()
+        settings.signalMode = .enforce
+        let data = try GuardService.encode(settings)
+        let error: GuardServiceError? = await withCheckedContinuation { continuation in
+            handler.apply(data, authorization: credential, from: RequestOrigin()) { error in
+                continuation.resume(returning: error.map { GuardServiceError(received: $0) })
+            }
+        }
+        #expect(error?.code == .failed)
+        #expect(error?.explanation.contains("have changed") == true)
+        let current = ConfigurationStore(url: paths.configuration).current
+        #expect(current.policy.programLimit == 3)
+        #expect(current.signalMode == .observe)
+    }
+
+    @Test("when the app goes away its request comes to nothing, and others need not wait")
+    func appThatGoesAway() async throws {
+        let (firstDialog, secondDialog) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let otherCredential = Data("another credential".utf8)
+        let service = try ServiceFixture(gate: FakeGate { authorization in
+            (authorization == credential ? firstDialog : secondDialog).wait()
+        })
+        let app = try await service.connect()
+        let other = try await service.connect()
+        let first = Task { await app.failure { $0.allowNextKill(within: 60, authorization: credential, reply: $1) } }
+        #expect(await eventually { service.gate.prompts.values.count == 1 })
+        app.disconnect()
+        _ = await first.value
+        #expect(await eventually { service.host.peerCount == 1 })
+
+        // The old dialog is still open, and the next request gets its own.
+        let second = Task { await other.failure { $0.pause(for: 60, authorization: otherCredential, reply: $1) } }
+        #expect(await eventually { service.gate.prompts.values.count == 2 })
+        firstDialog.signal()
+        // The end of the old one does not make room for a third.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await other.failure { $0.pause(for: 60, authorization: otherCredential, reply: $1) }?.code == .busy)
+        secondDialog.signal()
+        #expect(await second.value == nil)
+        #expect(service.context.pause.endDate() != nil)
+        #expect(service.context.pass.endDate() == nil)
+    }
+
+    @Test("the right password writes nothing once the app is gone")
+    func lateDialog() async throws {
+        let directory = try TemporaryDirectory()
+        let paths = directory.paths
+        let dialog = DispatchSemaphore(value: 0)
+        let handler = GuardRequestHandler(
+            paths: paths, configuration: ConfigurationStore(url: paths.configuration), build: "", gate: FakeGate { _ in dialog.wait() }
+        )
+        let origin = RequestOrigin()
+        let error: GuardServiceError? = await withCheckedContinuation { continuation in
+            handler.allowNextKill(within: 60, authorization: credential, from: origin) { error in
+                continuation.resume(returning: error.map { GuardServiceError(received: $0) })
+            }
+            handler.originHasGone(origin)
+            dialog.signal()
+        }
+        #expect(error?.code == .cancelled)
+        #expect(!FileManager.default.fileExists(atPath: paths.pass.path))
+    }
+
+    @Test("whoever connects again and again does not get any number of dialogs")
+    func dialogLimit() async throws {
+        let directory = try TemporaryDirectory()
+        let paths = directory.paths
+        let dialog = DispatchSemaphore(value: 0)
+        let gate = FakeGate { _ in dialog.wait() }
+        let handler = GuardRequestHandler(
+            paths: paths, configuration: ConfigurationStore(url: paths.configuration), build: "", gate: gate
+        )
+        let codes = Recorder<GuardServiceError.Code?>()
+        func ask() -> RequestOrigin {
+            let origin = RequestOrigin()
+            handler.allowNextKill(within: 60, authorization: credential, from: origin) { error in
+                codes.add(error.map { GuardServiceError(received: $0).code })
+            }
+            return origin
+        }
+        for _ in 0 ..< GuardRequestHandler.dialogLimit {
+            handler.originHasGone(ask())
+        }
+        #expect(codes.values.isEmpty)
+        _ = ask()
+        #expect(codes.values == [.busy])
+
+        for _ in 0 ..< GuardRequestHandler.dialogLimit {
+            dialog.signal()
+        }
+        #expect(await eventually { codes.values.count == GuardRequestHandler.dialogLimit + 1 })
+        #expect(codes.values.dropFirst().allSatisfy { $0 == .cancelled })
+        // Now that they are closed there is room again.
+        dialog.signal()
+        _ = ask()
+        #expect(await eventually { codes.values.count == GuardRequestHandler.dialogLimit + 2 })
+        #expect(codes.values.last == .some(nil))
+        #expect(Pass(url: paths.pass).endDate() != nil)
     }
 
     @Test("while the password dialog is open the status is answered, and nobody can open a second one")
@@ -406,6 +509,40 @@ struct ServiceRequestTests {
     }
 }
 
+// MARK: - Connections
+
+@Suite("Connections")
+struct ServiceConnectionTests {
+    @Test("a user can only have so many, and gets another one when one has ended")
+    func limit() async throws {
+        let service = try ServiceFixture(limits: ConnectionLimits(perUser: 2, total: 10))
+        let first = try await service.connect()
+        let second = try await service.connect()
+        let third = try? await service.connect()
+        #expect(third == nil)
+        #expect(service.host.peerCount == 2)
+        // The others do not suffer.
+        _ = try await second.status()
+
+        first.disconnect()
+        #expect(await eventually { service.host.peerCount == 1 })
+        _ = try await service.connect()
+    }
+
+    @Test("a user who has all they can get does not keep others away")
+    func severalUsers() {
+        let limits = ConnectionLimits(perUser: 2, total: 5)
+        #expect(limits.allowsConnection(of: 501, besides: []))
+        #expect(limits.allowsConnection(of: 501, besides: [501, 502, 502]))
+        #expect(!limits.allowsConnection(of: 501, besides: [501, 501]))
+        #expect(limits.allowsConnection(of: 502, besides: [501, 501]))
+        #expect(!limits.allowsConnection(of: 504, besides: [501, 501, 502, 502, 503]))
+        // What really applies leaves room for others too.
+        let standard = ConnectionLimits()
+        #expect(standard.allowsConnection(of: 502, besides: Array(repeating: 501, count: standard.perUser)))
+    }
+}
+
 // MARK: - Events
 
 @Suite("Telling the user")
@@ -441,14 +578,64 @@ struct ServiceEventTests {
     func hangingApp() async throws {
         let service = try ServiceFixture(answerTime: 0.5)
         let app = try await service.connect(answer: .nothing)
+        let other = try await service.connect(answer: .isNotNotified)
         let start = ContinuousClock.now
         service.context.report(event(1), source: 100)
-        service.context.report(event(2), source: 200)
-        // Both have arrived although nobody has answered the first.
-        #expect(await eventually { app.events.values.count == 2 })
-        #expect(EventLogReader(url: service.paths.log).events() == [event(1), event(2)])
-        #expect(await eventually { service.fallbacks.values.count == 2 })
+        #expect(await eventually { app.events.values.count == 1 && other.events.values.count == 1 })
+        #expect(EventLogReader(url: service.paths.log).events() == [event(1)])
+        _ = try await other.status()
+        #expect(await eventually { service.fallbacks.values == [event(1)] })
         #expect(start.duration(to: .now) >= .milliseconds(500))
+    }
+
+    @Test("an app that has not answered gets nothing more and is not waited for, and hears about it when it answers")
+    func unansweredEvent() async throws {
+        let service = try ServiceFixture()
+        let app = try await service.connect(answer: .nothing)
+        service.context.report(event(1), source: 100)
+        #expect(await eventually { app.events.values.count == 1 })
+        for number in 2 ... 50 {
+            service.context.report(event(number), source: ProcessIdentifier(rawValue: Int32(number)))
+        }
+        // The answer time is long, so nobody has waited for these.
+        #expect(await eventually { service.fallbacks.values.count == 49 })
+        // A change of the status is kept back too, but whoever asks gets it.
+        try Pause(url: service.paths.pause).begin(until: Date(timeIntervalSinceNow: 600))
+        let status = try await app.status()
+        #expect(status.pausedUntil != nil)
+        #expect(app.events.values.count == 1)
+        #expect(app.statuses.values.isEmpty)
+
+        app.answerPending()
+        // One is enough: the log has the rest.
+        #expect(await eventually { app.statuses.values == [status] })
+        #expect(EventLogReader(url: service.paths.log).events().count == 50)
+        service.context.report(event(51), source: 1000)
+        #expect(await eventually { app.events.values.map(\.event) == [event(1), event(51)] })
+        #expect(app.statuses.values.count == 1)
+    }
+
+    @Test("an app that has missed nothing gets no status when it answers")
+    func answerInTime() async throws {
+        let service = try ServiceFixture()
+        let app = try await service.connect()
+        for number in 1 ... 3 {
+            service.context.report(event(number), source: 100)
+            #expect(await service.hasSettled(app, after: number))
+        }
+        _ = try await app.status()
+        #expect(app.statuses.values.isEmpty)
+    }
+
+    @Test("an app of somebody who is not at the screen gets events, but cannot say that the user knows", arguments: [
+        geteuid() + 1, nil,
+    ] as [uid_t?])
+    func otherUser(consoleUser: uid_t?) async throws {
+        let service = try ServiceFixture(consoleUser: consoleUser)
+        let app = try await service.connect(answer: .isNotified)
+        service.context.report(event(), source: 100)
+        #expect(await eventually { service.fallbacks.values == [event()] })
+        #expect(await eventually { app.events.values == [.init(event: event(), shouldNotify: false)] })
     }
 
     @Test("nobody waits for an app that goes away")
@@ -483,10 +670,13 @@ struct ServiceEventTests {
         let service = try ServiceFixture()
         let app = try await service.connect(answer: .isNotNotified)
         service.context.report(event(1), source: 100)
+        #expect(await service.hasSettled(app, after: 1))
         service.context.report(event(2), source: 100)
+        #expect(await service.hasSettled(app, after: 2))
         service.context.report(event(3, herdrPane: "w1:p1"), source: 100)
+        #expect(await service.hasSettled(app, after: 3))
         service.context.report(event(4, herdrPane: "w1:p1"), source: 200)
-        #expect(await eventually { app.events.values.count == 4 })
+        #expect(await service.hasSettled(app, after: 4))
         #expect(app.events.values.map(\.shouldNotify) == [true, false, true, false])
         #expect(await eventually { service.fallbacks.values.count == 2 })
         app.disconnect()
@@ -505,6 +695,7 @@ struct ServiceEventTests {
         let service = try ServiceFixture()
         let app = try await service.connect(answer: .isNotNotified)
         service.context.report(event(1, outcome: outcome), source: 100)
+        #expect(await service.hasSettled(app, after: 1))
         // It does not count for the limit.
         service.context.report(event(2), source: 100)
         #expect(await eventually { service.fallbacks.values == [event(2)] })
@@ -538,6 +729,48 @@ struct ServiceStatusTests {
             #expect(app.statuses.values.map(\.configuration.signalMode) == [.enforce, .enforce, .enforce])
             #expect(app.statuses.values.map { $0.pausedUntil != nil } == [false, true, false])
         }
+    }
+
+    @Test("apps hear about settings that are written in place, also after the file was replaced")
+    func inPlace() async throws {
+        let service = try ServiceFixture()
+        let app = try await service.connect()
+        let url = service.paths.configuration
+        func arrives(_ limit: Int) async -> Bool {
+            await eventually { app.statuses.values.last?.configuration.policy.programLimit == limit }
+        }
+        let store = ConfigurationStore(url: url)
+        try store.update { $0.policy.programLimit = 6 }
+        #expect(await arrives(6))
+        try writeInPlace(#"{"policy": {"programLimit": 7}}"#, to: url)
+        #expect(await arrives(7))
+        try store.update { $0.policy.programLimit = 8 }
+        #expect(await arrives(8))
+        try writeInPlace(#"{"policy": {"programLimit": 9}}"#, to: url)
+        #expect(await arrives(9))
+        try FileManager.default.removeItem(at: url)
+        #expect(await arrives(5))
+        try store.update { $0.policy.programLimit = 10 }
+        #expect(await arrives(10))
+        try writeInPlace(#"{"policy": {"programLimit": 11}}"#, to: url)
+        #expect(await arrives(11))
+    }
+
+    @Test("a status that an app asks for and one that it is told can be put in order")
+    func revisions() async throws {
+        let service = try ServiceFixture()
+        let app = try await service.connect()
+        let first = try await app.status()
+        let store = ConfigurationStore(url: service.paths.configuration)
+        try store.update { $0.policy.programLimit = 6 }
+        let second = try await app.status()
+        #expect(second.configuration.policy.programLimit == 6)
+        #expect(second.revision > first.revision)
+        #expect(await eventually { app.statuses.values == [second] })
+        try store.update { $0.policy.programLimit = 7 }
+        #expect(await eventually { app.statuses.values.count == 2 })
+        let last = try #require(app.statuses.values.last)
+        #expect(last.revision > second.revision)
     }
 
     @Test("apps hear when a permission is used up")

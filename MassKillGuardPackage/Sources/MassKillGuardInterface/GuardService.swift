@@ -23,6 +23,9 @@ public enum GuardService {
 /// `GuardServiceError(received:)` reads.
 @objc public protocol GuardServiceProtocol {
     /// Replies with a `GuardStatus`. Everybody may ask.
+    ///
+    /// The reply and `statusDidChange` can overtake each other on the way: see
+    /// `GuardStatus.revision`.
     func status(reply: @escaping @Sendable (Data) -> Void)
 
     /// Ends a pause early. Everybody may, because it only protects more.
@@ -30,7 +33,8 @@ public enum GuardService {
 
     // These ask for the password of an administrator. `authorization` is the
     // external form of an `AuthorizationRef` that the app has created without
-    // asking for any right.
+    // asking for any right. When the connection ends before the password was
+    // entered, nothing happens any more, even if it is entered later.
 
     /// Lets one mass kill go ahead.
     func allowNextKill(within seconds: Int, authorization: Data, reply: @escaping @Sendable ((any Error)?) -> Void)
@@ -38,21 +42,35 @@ public enum GuardService {
     /// Stops nothing for a while.
     func pause(for seconds: Int, authorization: Data, reply: @escaping @Sendable ((any Error)?) -> Void)
 
-    /// Replaces the settings. `configuration` is a `GuardConfiguration`.
+    /// Replaces the settings. `configuration` is a `GuardConfiguration`. Fails
+    /// when somebody else changes them while the password is entered.
     func apply(_ configuration: Data, authorization: Data, reply: @escaping @Sendable ((any Error)?) -> Void)
 }
 
 /// What the extension tells every app that is connected.
+///
+/// Only so many connections are accepted, for each user and in total. An app
+/// needs one, and one that is refused ends at once.
 @objc public protocol GuardObserverProtocol {
     /// Something was logged. `event` is a `LoggedEvent`.
     ///
     /// When `shouldNotify` is true the user has to hear about it. The app
     /// replies whether it has seen to that; otherwise the extension does it. A
     /// source that goes on and on is only worth one notification, so
-    /// `shouldNotify` can be false although the event was stopped.
+    /// `shouldNotify` can be false although the event was stopped. It is also
+    /// false for apps of users who are not at the screen, and what they reply
+    /// does not count.
+    ///
+    /// The app has to reply to every event, and soon: until it does, it is told
+    /// nothing else, neither events nor changes of the status. If it has missed
+    /// something by then, `statusDidChange` comes right after its reply.
     func eventDidOccur(_ event: Data, shouldNotify: Bool, reply: @escaping @Sendable (Bool) -> Void)
 
     /// Something about the guard has changed. `status` is a `GuardStatus`.
+    ///
+    /// This also comes when the app has missed something because it had not
+    /// replied to an event. The status can be the same as before then, but there
+    /// can be events that only the log has, so read the log again each time.
     func statusDidChange(_ status: Data)
 }
 
@@ -66,11 +84,14 @@ public struct GuardStatus: Codable, Equatable, Sendable {
     public var configurationProblem: String?
     public var pausedUntil: Date?
     public var nextKillAllowedUntil: Date?
+    /// Gets higher whenever something changes, for as long as a connection
+    /// lasts. An app that has a status with a higher one already ignores this one.
+    public var revision: Int
 
     /// Creates a status.
     public init(
         build: String, startDate: Date, configuration: GuardConfiguration, configurationProblem: String? = nil,
-        pausedUntil: Date? = nil, nextKillAllowedUntil: Date? = nil
+        pausedUntil: Date? = nil, nextKillAllowedUntil: Date? = nil, revision: Int = 0
     ) {
         self.build = build
         self.startDate = startDate
@@ -78,6 +99,7 @@ public struct GuardStatus: Codable, Equatable, Sendable {
         self.configurationProblem = configurationProblem
         self.pausedUntil = pausedUntil
         self.nextKillAllowedUntil = nextKillAllowedUntil
+        self.revision = revision
     }
 }
 
