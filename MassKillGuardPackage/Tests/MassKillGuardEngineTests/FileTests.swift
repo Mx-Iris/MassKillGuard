@@ -75,6 +75,23 @@ struct ConfigurationStoreTests {
             (error as? InvalidConfiguration)?.reason.contains(part) == true
         }
     }
+
+    @Test("numbers that would turn a rule off count as a broken file", arguments: [
+        #"{"signalMode": "enforce", "policy": {"programLimit": -5}}"#,
+        #"{"signalMode": "enforce", "policy": {"agentSessionLimit": -1}}"#,
+        #"{"signalMode": "enforce", "policy": {"windowSeconds": -1}}"#,
+    ])
+    func negativeNumbers(text: String) throws {
+        let directory = try TemporaryDirectory()
+        try directory.paths.configuration.write(Data(text.utf8))
+        let store = ConfigurationStore(url: directory.paths.configuration)
+        #expect(store.current == GuardConfiguration())
+        #expect(store.problem?.contains("cannot be negative") == true)
+        #expect(throws: InvalidConfiguration.self) {
+            try store.update { $0.signalMode = .observe }
+        }
+        #expect(try Data(contentsOf: directory.paths.configuration) == Data(text.utf8))
+    }
 }
 
 @Suite("The log")
