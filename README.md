@@ -41,6 +41,8 @@ sudo mass-kill-guard enforce
 | `mass-kill-guard status` | Shows whether the guard runs, and what it did in the last 7 days |
 | `mass-kill-guard log` | Shows the latest mass kills; `--json` with every detail |
 | `sudo mass-kill-guard allow` | Lets the next mass kill within 60 seconds go ahead |
+| `sudo mass-kill-guard pause` | Stops nothing for 15 minutes and only writes it down; `--for` takes up to 3600 seconds |
+| `sudo mass-kill-guard resume` | Ends a pause early |
 | `sudo mass-kill-guard enforce` | Stops other signals too |
 | `sudo mass-kill-guard observe` | Goes back to writing them down |
 

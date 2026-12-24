@@ -15,6 +15,8 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
         case observed
         /// Went ahead because somebody had allowed it.
         case allowed
+        /// Went ahead because nothing was stopped at that time.
+        case paused
     }
 
     public var date: Date

@@ -9,6 +9,7 @@ import ProcessInformationCore
 final class GuardContext: Sendable {
     let configuration: ConfigurationStore
     let pass: Pass
+    let pause: Pause
     let bursts = SignalBursts()
 
     private let log: EventLog
@@ -21,6 +22,7 @@ final class GuardContext: Sendable {
     init(paths: GuardPaths) {
         configuration = ConfigurationStore(url: paths.configuration)
         pass = Pass(url: paths.pass)
+        pause = Pause(url: paths.pause)
         log = EventLog(url: paths.log)
     }
 

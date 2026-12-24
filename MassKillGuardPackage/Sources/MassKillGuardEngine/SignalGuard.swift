@@ -39,6 +39,12 @@ struct SignalGuard: Sendable {
             return .allow
         }
 
+        // Unlike a permission, a pause is not for one kill as a whole: what goes
+        // on after its end is stopped.
+        if context.pause.endDate() != nil {
+            report(sender, sources: sources, targets: targets, reason: reason, outcome: .paused)
+            return .allow
+        }
         let isEnforcing = configuration.signalMode == .enforce
         if isEnforcing {
             let (isAllowed, isFirst) = context.usePass(for: killTarget, from: sources, policy: configuration.policy)
@@ -64,7 +70,7 @@ struct SignalGuard: Sendable {
         reason: Verdict.Reason, outcome: LoggedEvent.Outcome
     ) {
         let source = sources.last ?? sender.processIdentifier
-        guard context.bursts.add(targets, from: source) else {
+        guard context.bursts.add(targets, from: source, outcome: outcome) else {
             return
         }
         let arguments = ProcessArguments(of: sender.processIdentifier)
@@ -81,43 +87,53 @@ struct SignalGuard: Sendable {
         // everything together.
         Task { [context] in
             var event = event
-            event.programs = await context.bursts.finish(source).countsByProgram
+            event.programs = await context.bursts.finish(source, outcome: outcome).countsByProgram
             context.report(event, source: source)
         }
     }
 }
 
 /// Collects the targets of sources that went too far until they are quiet.
+///
+/// A pause can end while a source goes on. What is stopped from then on is
+/// collected separately: otherwise nobody would hear that anything was stopped.
 final class SignalBursts: Sendable {
+    private struct Series: Hashable {
+        var source: ProcessIdentifier
+        var outcome: LoggedEvent.Outcome
+    }
+
     private struct Burst {
         var targets: Set<KillTarget>
         let startTime = ContinuousClock.now
         var lastTime: ContinuousClock.Instant
     }
 
-    private let bursts = OSAllocatedUnfairLock(initialState: [ProcessIdentifier: Burst]())
+    private let bursts = OSAllocatedUnfairLock(initialState: [Series: Burst]())
     private let quietTime = Duration.seconds(1)
     /// A source that never gives up is reported all the same, again and again.
     private let longestTime = Duration.seconds(5)
 
     /// - Returns: Whether this is the first of a series.
-    func add(_ targets: [KillTarget], from source: ProcessIdentifier) -> Bool {
-        bursts.withLock { bursts in
-            let isFirst = bursts[source] == nil
-            bursts[source, default: Burst(targets: [], lastTime: .now)].targets.formUnion(targets)
-            bursts[source]?.lastTime = .now
+    func add(_ targets: [KillTarget], from source: ProcessIdentifier, outcome: LoggedEvent.Outcome) -> Bool {
+        let series = Series(source: source, outcome: outcome)
+        return bursts.withLock { bursts in
+            let isFirst = bursts[series] == nil
+            bursts[series, default: Burst(targets: [], lastTime: .now)].targets.formUnion(targets)
+            bursts[series]?.lastTime = .now
             return isFirst
         }
     }
 
     /// Waits until the source is quiet and returns whom it aimed at.
-    func finish(_ source: ProcessIdentifier) async -> [KillTarget] {
+    func finish(_ source: ProcessIdentifier, outcome: LoggedEvent.Outcome) async -> [KillTarget] {
+        let series = Series(source: source, outcome: outcome)
         while true {
             try? await Task.sleep(for: quietTime / 2)
             let targets: [KillTarget]? = bursts.withLock { [quietTime, longestTime] bursts in
-                guard let burst = bursts[source], burst.lastTime.duration(to: .now) < quietTime,
+                guard let burst = bursts[series], burst.lastTime.duration(to: .now) < quietTime,
                       burst.startTime.duration(to: .now) < longestTime else {
-                    return Array(bursts.removeValue(forKey: source)?.targets ?? [])
+                    return Array(bursts.removeValue(forKey: series)?.targets ?? [])
                 }
                 return nil
             }

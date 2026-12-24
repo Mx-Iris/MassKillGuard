@@ -137,6 +137,74 @@ struct PassTests {
     }
 }
 
+@Suite("A pause")
+struct PauseTests {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private let directory: TemporaryDirectory
+    private let pause: Pause
+
+    init() throws {
+        directory = try TemporaryDirectory()
+        pause = Pause(url: directory.paths.pause)
+    }
+
+    @Test("without a file there is none")
+    func missing() {
+        #expect(pause.endDate(at: start) == nil)
+    }
+
+    @Test("it lasts until its end and then is over by itself")
+    func expiry() throws {
+        let end = start + 900
+        try pause.begin(until: end)
+        #expect(pause.endDate(at: start) == end)
+        #expect(pause.endDate(at: start + 899) == end)
+        #expect(pause.endDate(at: end) == nil)
+        #expect(pause.endDate(at: end + 1) == nil)
+    }
+
+    @Test("another process sees it too, for instance the guard after a restart")
+    func persistence() throws {
+        try pause.begin(until: start + 900)
+        #expect(Pause(url: directory.paths.pause).endDate(at: start) == start + 900)
+    }
+
+    @Test("it lasts an hour at most, so a clock that is set back does not extend it")
+    func longest() throws {
+        try pause.begin(until: start + 3600)
+        #expect(pause.endDate(at: start) == start + 3600)
+        #expect(pause.endDate(at: start - 1) == nil)
+    }
+
+    @Test("a new one replaces the one before, also with an earlier end")
+    func replacement() throws {
+        try pause.begin(until: start + 900)
+        try pause.begin(until: start + 60)
+        #expect(pause.endDate(at: start) == start + 60)
+    }
+
+    @Test("it can be ended early, and ending none is no mistake")
+    func ending() throws {
+        try pause.end()
+        try pause.begin(until: start + 900)
+        try pause.end()
+        #expect(pause.endDate(at: start) == nil)
+    }
+
+    @Test("a file that makes no sense is no pause", arguments: ["", "soon", "nan", "inf", "-inf", "1800000900 "])
+    func damage(text: String) throws {
+        try directory.paths.pause.write(Data(text.utf8))
+        #expect(pause.endDate(at: start) == nil)
+    }
+
+    @Test("everybody can read it, and only its owner can change it")
+    func permissions() throws {
+        try pause.begin(until: start + 900)
+        let attributes = try FileManager.default.attributesOfItem(atPath: directory.paths.pause.path)
+        #expect(attributes[.posixPermissions] as? Int == 0o644)
+    }
+}
+
 @Suite("What the guard says about itself")
 struct GuardStateTests {
     @Test("a running process is recognized, another one with its number is not")

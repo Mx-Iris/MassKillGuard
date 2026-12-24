@@ -29,7 +29,7 @@ struct MassKillGuardChecks {
         endLeftovers()
         let filter = arguments.count > 2 ? arguments[2] : ""
         let allowsDanger = ProcessInfo.processInfo.environment["ALLOWS_DANGEROUS_CHECKS"] != nil
-        let selected = (selectionChecks + launchChecks + signalChecks).filter { filter.isEmpty || $0.name.contains(filter) }
+        let selected = (selectionChecks + launchChecks + signalChecks + pauseChecks).filter { filter.isEmpty || $0.name.contains(filter) }
         var passedCount = 0
         var failedCount = 0
         for check in selected {

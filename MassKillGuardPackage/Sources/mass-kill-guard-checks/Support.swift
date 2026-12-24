@@ -133,7 +133,7 @@ struct Targets {
 /// The guard under test, with files of its own.
 final class Guard {
     let root = workspace.appending(path: "root-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
-    private let process = Process()
+    private var process = Process()
     private let program: String
 
     init(program: String, enforcesSignals: Bool = false) throws {
@@ -141,6 +141,10 @@ final class Guard {
         if enforcesSignals {
             try expectEqual(command("enforce").status, 0, "enforce")
         }
+        try start()
+    }
+
+    private func start() throws {
         let output = Pipe()
         process.executableURL = URL(filePath: program)
         process.arguments = ["daemon", "--root", root.path]
@@ -172,6 +176,13 @@ final class Guard {
     func crash() {
         kill(process.processIdentifier, SIGKILL)
         process.waitUntilExit()
+    }
+
+    /// Starts it again after a crash, with the same files.
+    func restart() throws {
+        crash()
+        process = Process()
+        try start()
     }
 
     func command(_ arguments: String..., user: String? = nil) throws -> CommandResult {

@@ -25,6 +25,44 @@ struct Allow: ParsableCommand {
     }
 }
 
+/// Stops nothing for a while.
+struct PauseCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "pause", abstract: "Stops nothing for a while, and only writes it down. Needs root."
+    )
+
+    @OptionGroup var common: CommonOptions
+
+    @Option(name: .customLong("for"), help: "How many seconds the pause lasts.")
+    var seconds = 900
+
+    func validate() throws {
+        guard 1 ... Int(Pause.longest) ~= seconds else {
+            throw ValidationError("A pause can last from 1 to \(Int(Pause.longest)) seconds.")
+        }
+    }
+
+    func run() throws {
+        try NeedsRoot.check()
+        let end = Date(timeIntervalSinceNow: Double(seconds))
+        try Pause(url: common.paths.pause).begin(until: end)
+        print("nothing is stopped until \(end.formatted(date: .omitted, time: .standard))")
+    }
+}
+
+/// Ends a pause early.
+struct ResumeCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "resume", abstract: "Ends a pause early. Needs root.")
+
+    @OptionGroup var common: CommonOptions
+
+    func run() throws {
+        try NeedsRoot.check()
+        try Pause(url: common.paths.pause).end()
+        print("not paused")
+    }
+}
+
 /// Starts to stop signals.
 struct Enforce: ParsableCommand {
     static let configuration = CommandConfiguration(
@@ -70,6 +108,9 @@ struct Status: ParsableCommand {
         let mode = store.current.signalMode
         print("running since \(state.startDate.formatted(date: .abbreviated, time: .standard))")
         print("pkill and killall: enforcing, signals: \(mode == .enforce ? "enforcing" : "observing")")
+        if let end = Pause(url: common.paths.pause).endDate() {
+            print("paused until \(end.formatted(date: .omitted, time: .standard)): nothing is stopped")
+        }
         if let problem = store.problem {
             print("the standard settings apply: \(problem)")
         }
@@ -77,7 +118,7 @@ struct Status: ParsableCommand {
         func count(_ outcome: LoggedEvent.Outcome) -> Int {
             events.count { $0.outcome == outcome }
         }
-        print("last 7 days: \(count(.stopped)) stopped, \(count(.observed)) would have been stopped, \(count(.allowed)) allowed")
+        print("last 7 days: \(count(.stopped)) stopped, \(count(.observed)) would have been stopped, \(count(.allowed)) allowed, \(count(.paused)) during a pause")
     }
 }
 

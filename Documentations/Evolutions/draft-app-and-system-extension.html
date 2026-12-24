@@ -472,8 +472,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <tbody>
       <tr><td><strong>1. 拆包，行为不变</strong><br>移动现有的包，拆出 <code>Interface</code>、<code>Engine</code>、<code>GuardEngine</code></td><td class="numeric">无</td><td><code>daemon</code> 照旧拦 <code>pkill</code>；子进程照旧比对正则；命令行输出一个字不变</td><td><code>run-virtual-machine-checks.zsh</code> 在 26.6.2 上加 <code>--allow-dangerous</code> 跑 → 退出码 0，26 项真实检查与 66 项单元测试全过</td></tr>
       <tr><td><strong>2. 限时暂停</strong><br><code>Pause</code>、两层的判断顺序、<code>pause</code> / <code>resume</code></td><td class="numeric">1</td><td>暂停中的 <code>pkill</code> 会执行并记成 <code>paused</code>；到点后自动恢复拦截；超过 1 小时的参数被拒绝；暂停期间不消耗放行；重启守卫后暂停仍有效；不是 root 不能暂停</td><td><code>run-virtual-machine-checks.zsh --only pause</code> → 退出码 0，其中一项等暂停过期后再杀、被拦</td></tr>
-      <tr><td><strong>3. 对外服务与密码</strong><br><code>GuardServiceProtocol</code>、<code>GuardServiceHost</code>、<code>AuthorizationGate</code>、<code>GuardContext.report</code></td><td class="numeric">2</td><td>没有凭据、凭据是乱写的、取消密码框时放行都失败；写入时设置不合法就不写；没有 app 答复时 2 秒后改用 <code>osascript</code>；app 断开后不再等它；有人先放了宽松的同名权限项会被改回来</td><td>单元测试（匿名监听、替换掉密码核验）加真实检查：普通用户不带凭据请求放行 → 报错，<code>pass</code> 文件没有出现</td></tr>
-      <tr><td><strong>4. 系统扩展与安装</strong><br><code>xcodeproj</code>、扩展、<code>ExtensionActivator</code>、<code>install.sh</code>、检查的 <code>--installed</code></td><td class="numeric">3</td><td>装好并允许后 <code>pkill</code> 被拦；再装一次直接替换、不用重新允许；<code>kill -KILL</code> 扩展后自己回来；重启后自己起来、设置还在；扩展在运行时 <code>daemon</code> 拒绝启动；旧的后台服务被停掉并删除，设置与日志还在</td><td><code>check-installation.zsh vm@… --restart</code> 在 26.6.2 上跑 → 退出码 0（第一次要你在虚拟机里点允许）</td></tr>
+      <tr><td><strong>3. 对外服务与密码</strong><br><code>GuardServiceProtocol</code>、<code>GuardServiceHost</code>、<code>AuthorizationGate</code>、<code>GuardContext.report</code></td><td class="numeric">2</td><td>没有凭据、凭据是乱写的、取消密码框时放行都失败；写入时设置不合法就不写；没有 app 答复时 2 秒后改用 <code>osascript</code>；app 断开后不再等它；有人先放了宽松的同名权限项会被改回来</td><td>单元测试（匿名监听、替换掉密码核验）；真实检查以 root 直接调 <code>AuthorizationGate</code>：没有密码的凭据被拒，宽松的同名权限项被改回来 → 退出码 0</td></tr>
+      <tr><td><strong>4. 系统扩展与安装</strong><br><code>xcodeproj</code>、扩展、<code>ExtensionActivator</code>、<code>install.sh</code>、检查的 <code>--installed</code></td><td class="numeric">3</td><td>装好并允许后 <code>pkill</code> 被拦；再装一次直接替换、不用重新允许；<code>kill -KILL</code> 扩展后自己回来；重启后自己起来、设置还在；普通用户不带凭据请求放行会失败；扩展在运行时 <code>daemon</code> 拒绝启动；旧的后台服务被停掉并删除，设置与日志还在</td><td><code>check-installation.zsh vm@… --restart</code> 在 26.6.2 上跑 → 退出码 0（第一次要你在虚拟机里点允许）</td></tr>
       <tr><td><strong>C1. 检查点：扩展和第一版拦得一样</strong></td><td class="numeric">4</td><td>—</td><td>26.6.2 上 <code>mass-kill-guard-checks --installed</code> 加危险检查 → 退出码 0，包括重演事故（本会结束 52 个进程，一个都不死）与恶意正则</td></tr>
       <tr><td><strong>5. 菜单栏与引导</strong><br><code>AppCore</code>、<code>StatusItemController</code>、<code>MainWindowController</code>、<code>SetupViewController</code></td><td class="numeric">4</td><td>四种状态各有图标；扩展停掉后 5 秒内变成「没在运行」，回来后自动连上；引导的每一项随真实状态变化；退出 app 后照样拦</td><td><code>GuardModel</code>、<code>SetupModel</code> 的单元测试；四种状态的窗口与菜单截图；退出 app 后 <code>pkill</code> 仍被拦</td></tr>
       <tr><td><strong>6. 记录窗口</strong><br><code>EventListModel</code>、列表与详情</td><td class="numeric">5</td><td>新事件不用刷新就出现在最上面；筛选只留选中的结果；详情列出每种程序几个；没有记录时显示空状态；日志有 10 MB 时窗口仍能打开</td><td>单元测试；用真实日志画出的截图；虚拟机里拦一次，窗口里出现它</td></tr>
@@ -524,7 +524,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td><code>MassKillGuard/Notifications/NotificationController.swift</code></td><td><span class="tag tag-added">新增</span></td><td>发通知，处理两个按钮</td><td>—</td><td class="numeric">8</td></tr>
         <tr><td><code>install.sh</code></td><td><span class="tag tag-changed">修改</span></td><td>编译 app 与命令行、由内到外签名、装、迁移旧服务；卸载先停用扩展；<code>--products &lt;目录&gt;</code> 装编好的</td><td>编译和安装常常不在同一台</td><td class="numeric">4、9</td></tr>
         <tr><td><code>local.mass-kill-guard.plist</code></td><td><span class="tag tag-removed">删除</span></td><td>—</td><td>不再有后台服务</td><td class="numeric">9</td></tr>
-        <tr><td><code>Sources/mass-kill-guard-checks/</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>--installed</code>：不自己起守卫，测已经装好的扩展</td><td>要证明扩展里的行为和第一版一样</td><td class="numeric">4</td></tr>
+        <tr><td><code>Sources/mass-kill-guard-checks/</code></td><td><span class="tag tag-changed">修改</span></td><td>加暂停与密码核验的检查；加 <code>--installed</code>：不自己起守卫，测已经装好的扩展</td><td>要证明扩展里的行为和第一版一样</td><td class="numeric">2–4</td></tr>
         <tr><td><code>Scripts/run-virtual-machine-checks.zsh</code>、<code>Scripts/check-installation.zsh</code></td><td><span class="tag tag-changed">修改</span></td><td>新的包路径；装 app、升级、重启、卸载</td><td>—</td><td class="numeric">1、4、9</td></tr>
         <tr><td><code>README.md</code>、<code>Documentations/Guides/UsingMassKillGuard.md</code>、<code>Documentations/Internal/MassKillGuardImplementation.md</code></td><td><span class="tag tag-changed">修改</span></td><td>装法、界面、暂停、谁核验密码、为什么命令行不在 app 里</td><td>行为变了</td><td class="numeric">9</td></tr>
       </tbody>
@@ -589,16 +589,16 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 }
 
 <span class="token-comment">/// A time in which nothing is stopped, only written down.</span>
-<span class="token-keyword">struct</span> <span class="token-type">Pause</span>: <span class="token-type">Sendable</span> {
-    <span class="token-keyword">static let</span> longest: <span class="token-type">TimeInterval</span> = <span class="token-number">3600</span>
+<span class="token-keyword">public struct</span> <span class="token-type">Pause</span>: <span class="token-type">Sendable</span> {
+    <span class="token-keyword">public static let</span> longest: <span class="token-type">TimeInterval</span> = <span class="token-number">3600</span>
 
-    <span class="token-keyword">var</span> url: <span class="token-type">URL</span>
+    <span class="token-keyword">public init</span>(url: <span class="token-type">URL</span>)
 
-    <span class="token-keyword">func</span> begin(until date: <span class="token-type">Date</span>) <span class="token-keyword">throws</span>
-    <span class="token-keyword">func</span> end() <span class="token-keyword">throws</span>
+    <span class="token-keyword">public func</span> begin(until date: <span class="token-type">Date</span>) <span class="token-keyword">throws</span>
+    <span class="token-keyword">public func</span> end() <span class="token-keyword">throws</span>
     <span class="token-comment">/// When the pause ends, or `nil` when there is none. A date further away
     /// than `longest` does not count: the clock was changed.</span>
-    <span class="token-keyword">func</span> end(at date: <span class="token-type">Date</span> = <span class="token-type">Date</span>()) -&gt; <span class="token-type">Date</span>?
+    <span class="token-keyword">public func</span> endDate(at date: <span class="token-type">Date</span> = <span class="token-type">Date</span>()) -&gt; <span class="token-type">Date</span>?
 }</code></pre>
 <p>超标之后的判断顺序，两层一样：暂停中 → 记成 <code>paused</code> 并放行；有放行 → 用掉、记成 <code>allowed</code> 并放行；否则照第一版拒绝（信号层在只记录时记成 <code>observed</code>）。</p>
     </div>
@@ -716,7 +716,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>12 条，最近一条：Interface 与 Engine 用 public，不用 package</summary>
+    <summary>14 条，最近一条：「不带凭据请求放行」的实测从步骤 3 挪到步骤 4</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -734,6 +734,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-24</td><td>命令行照旧读写文件，不走扩展的服务</td><td><code>sudo</code> 本来就能写这些文件，多一条路没有好处；扩展坏了它还能用</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>用户批准，开始实现</td><td>可选工序：每步交给新开的 subagent；几步同时做没用，步骤大多前后相依</td></tr>
         <tr><td class="numeric">2026-12-24</td><td>Interface 与 Engine 用 <code>public</code>，不用 <code>package</code></td><td>Xcode 工程里的 app 与扩展不在包里，看不到 <code>package</code> 声明；Core 本来就是 <code>public</code></td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>暂停中循环 <code>kill</code> 不整批豁免，每个信号都重新看暂停</td><td>豁免了的话，一个不停的循环在暂停结束后永远拦不住</td></tr>
+        <tr><td class="numeric">2026-12-24</td><td>「不带凭据请求放行」的实测从步骤 3 挪到步骤 4</td><td>对外的服务要由系统注册，装成扩展之前没有人连得上</td></tr>
       </tbody>
     </table>
     </div>

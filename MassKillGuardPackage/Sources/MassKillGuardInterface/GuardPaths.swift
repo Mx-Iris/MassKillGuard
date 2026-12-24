@@ -6,6 +6,7 @@ public struct GuardPaths: Sendable {
     public var log: URL
     public var state: URL
     public var pass: URL
+    public var pause: URL
 
     /// - Parameter root: The directory that stands for `/`, for checks.
     public init(root: String = "/") {
@@ -14,5 +15,6 @@ public struct GuardPaths: Sendable {
         log = root.appending(path: "Library/Logs/MassKillGuard/events.jsonl")
         state = root.appending(path: "var/db/mass-kill-guard/state.json")
         pass = root.appending(path: "var/db/mass-kill-guard/pass")
+        pause = root.appending(path: "var/db/mass-kill-guard/pause")
     }
 }

@@ -126,7 +126,7 @@
 | `MassKillGuard/Notifications/NotificationController.swift` | 新增 | 发通知，处理两个按钮 | — | 8 |
 | `install.sh` | 修改 | 编译 app 与命令行、由内到外签名、装、迁移旧服务；卸载先停用扩展；`--products <目录>` 装编好的 | 编译和安装常常不在同一台 | 4、9 |
 | `local.mass-kill-guard.plist` | 删除 | — | 不再有后台服务 | 9 |
-| `Sources/mass-kill-guard-checks/` | 修改 | 加 `--installed`：不自己起守卫，测已经装好的扩展 | 要证明扩展里的行为和第一版一样 | 4 |
+| `Sources/mass-kill-guard-checks/` | 修改 | 加暂停与密码核验的检查；加 `--installed`：不自己起守卫，测已经装好的扩展 | 要证明扩展里的行为和第一版一样 | 2–4 |
 | `Scripts/run-virtual-machine-checks.zsh`、`Scripts/check-installation.zsh` | 修改 | 新的包路径；装 app、升级、重启、卸载 | — | 1、4、9 |
 | `README.md`、`Documentations/Guides/UsingMassKillGuard.md`、`Documentations/Internal/MassKillGuardImplementation.md` | 修改 | 装法、界面、暂停、谁核验密码、为什么命令行不在 app 里 | 行为变了 | 9 |
 
@@ -329,16 +329,16 @@ public final class GuardEngine: Sendable {
 }
 
 /// A time in which nothing is stopped, only written down.
-struct Pause: Sendable {
-    static let longest: TimeInterval = 3600
+public struct Pause: Sendable {
+    public static let longest: TimeInterval = 3600
 
-    var url: URL
+    public init(url: URL)
 
-    func begin(until date: Date) throws
-    func end() throws
+    public func begin(until date: Date) throws
+    public func end() throws
     /// When the pause ends, or `nil` when there is none. A date further away
     /// than `longest` does not count: the clock was changed.
-    func end(at date: Date = Date()) -> Date?
+    public func endDate(at date: Date = Date()) -> Date?
 }
 ```
 
@@ -400,11 +400,11 @@ app 需要 `com.apple.developer.system-extension.install`，扩展需要 `com.ap
 3. **对外服务与密码** —— `GuardServiceProtocol`、`GuardServiceHost`、`AuthorizationGate`、`GuardContext.report`
    - 依赖：步骤 2
    - 行为：没有凭据、凭据是乱写的、取消密码框时放行都失败；写入时设置不合法就不写；没有 app 答复时 2 秒后改用 `osascript`；app 断开后不再等它；有人先放了宽松的同名权限项会被改回来
-   - 验收：单元测试（匿名监听、替换掉密码核验）加真实检查：普通用户不带凭据请求放行 → 报错，`pass` 文件没有出现
+   - 验收：单元测试（匿名监听、替换掉密码核验）；真实检查以 root 直接调 `AuthorizationGate`：没有密码的凭据被拒，宽松的同名权限项被改回来 → 退出码 0
    - 证据：
 4. **系统扩展与安装** —— `xcodeproj`、扩展、`ExtensionActivator`、`install.sh`、检查的 `--installed`
    - 依赖：步骤 3
-   - 行为：装好并允许后 `pkill` 被拦；再装一次直接替换、不用重新允许；`kill -KILL` 扩展后自己回来；重启后自己起来、设置还在；扩展在运行时 `daemon` 拒绝启动；旧的后台服务被停掉并删除，设置与日志还在
+   - 行为：装好并允许后 `pkill` 被拦；再装一次直接替换、不用重新允许；`kill -KILL` 扩展后自己回来；重启后自己起来、设置还在；普通用户不带凭据请求放行会失败；扩展在运行时 `daemon` 拒绝启动；旧的后台服务被停掉并删除，设置与日志还在
    - 验收：`check-installation.zsh vm@… --restart` 在 26.6.2 上跑 → 退出码 0（第一次要你在虚拟机里点允许）
    - 证据：
 
@@ -467,3 +467,5 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-24 | 命令行照旧读写文件，不走扩展的服务 | `sudo` 本来就能写这些文件，多一条路没有好处；扩展坏了它还能用 |
 | 2026-12-24 | 用户批准，开始实现 | 可选工序：每步交给新开的 subagent；几步同时做没用，步骤大多前后相依 |
 | 2026-12-24 | Interface 与 Engine 用 `public`，不用 `package` | Xcode 工程里的 app 与扩展不在包里，看不到 `package` 声明；Core 本来就是 `public` |
+| 2026-12-24 | 暂停中循环 `kill` 不整批豁免，每个信号都重新看暂停 | 豁免了的话，一个不停的循环在暂停结束后永远拦不住 |
+| 2026-12-24 | 「不带凭据请求放行」的实测从步骤 3 挪到步骤 4 | 对外的服务要由系统注册，装成扩展之前没有人连得上 |

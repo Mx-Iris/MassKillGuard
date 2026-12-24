@@ -38,19 +38,28 @@ struct LaunchGuard: Sendable {
             return .allow
         }
 
-        let isAllowed = context.pass.use()
-        if isAllowed {
+        // A pause comes first, so that it does not use up the permission.
+        let outcome: LoggedEvent.Outcome = if context.pause.endDate() != nil {
+            .paused
+        } else if context.pass.use() {
+            .allowed
+        } else {
+            .stopped
+        }
+        if outcome != .stopped {
+            // The signals it sends belong to this decision, even when the pause
+            // ends before the last of them.
             context.exempt(process)
         }
         let logged = LoggedEvent(
-            date: Date(), layer: .launch, outcome: isAllowed ? .allowed : .stopped, reason: reason,
+            date: Date(), layer: .launch, outcome: outcome, reason: reason,
             commandLine: arguments, user: event.target.auditToken.effectiveUserIdentifier.rawValue,
             workingDirectory: event.workingDirectory?.path.string,
             herdrPane: event.environmentValue(named: "HERDR_PANE_ID"),
             ancestors: answer.ancestors, programs: answer.programs
         )
         context.report(logged, source: answer.parent.map(ProcessIdentifier.init(rawValue:)) ?? process)
-        return isAllowed ? .allow : .deny
+        return outcome == .stopped ? .deny : .allow
     }
 
     /// `pgrep` is the same file as `pkill`, and either name can stand for it.
