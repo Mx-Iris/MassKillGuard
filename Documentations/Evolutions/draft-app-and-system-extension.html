@@ -674,6 +674,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td>扩展能不能再启动自己、降成 <code>nobody</code></td><td>能</td><td><code>child ran, dropped rights: true</code></td></tr>
       <tr><td>升级后要不要重新允许</td><td>不要，连升两次都直接完成</td><td><code>replaces 2 with 3</code> → <code>result 0</code></td></tr>
       <tr><td>崩溃后</td><td>约 5 秒由系统拉起</td><td><code>kill -KILL</code> 后换了进程号，<code>es_new_client: 0</code></td></tr>
+      <tr><td>重启之后</td><td>自己起来</td><td>仍是 <code>activated enabled</code>，扩展的进程号是 259，开机时就起来了</td></tr>
       <tr><td>普通用户能不能停用</td><td>不输密码不行</td><td>app 提停用请求：<code>requires authorization</code>，扩展仍是 <code>activated enabled</code></td></tr>
       <tr><td>root 能不能不经界面停用</td><td>不能</td><td><code>sudo systemextensionsctl uninstall</code>：<code>no user interaction was possible</code></td></tr>
       <tr><td>用 <code>rm</code> 删掉 app 之后</td><td>扩展照样在跑</td><td>20 秒后仍是 <code>activated enabled</code></td></tr>
@@ -684,7 +685,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   </div>
   <div class="callout callout-warning">
     <p class="callout-title">没有验证的</p>
-    <p>推测可行，由对应步骤的验收确认：重启后扩展自己起来；扩展里做授权类（不只是通知类）的决定；扩展代 app 弹系统密码框；重装后通知权限还在不在；macOS 26 上能不能激活（用户的两台都是 27.2，只影响虚拟机里的危险检查）。</p>
+    <p>推测可行，由对应步骤的验收确认：扩展里做授权类（不只是通知类）的决定；扩展代 app 弹系统密码框；重装后通知权限还在不在；macOS 26 上能不能激活（用户的两台都是 27.2，只影响虚拟机里的危险检查）。</p>
   </div>
   <p><strong>通信用什么</strong>：用户自己的 <code>swift-helper-service</code> 有现成的类型化请求，但它的处理函数拿不到连接、不能反向推送，还会带进一个谁都能往里登记的端点表。Foundation 的 <code>NSXPCConnection</code> 在小实验里已经跑通，两个方向都能发。</p>
 </section>

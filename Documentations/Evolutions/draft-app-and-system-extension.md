@@ -49,13 +49,14 @@
 | 扩展能不能再启动自己、降成 `nobody` | 能 | `child ran, dropped rights: true` |
 | 升级后要不要重新允许 | 不要，连升两次都直接完成 | `replaces 2 with 3` → `result 0` |
 | 崩溃后 | 约 5 秒由系统拉起 | `kill -KILL` 后换了进程号，`es_new_client: 0` |
+| 重启之后 | 自己起来 | 仍是 `activated enabled`，扩展的进程号是 259，开机时就起来了 |
 | 普通用户能不能停用 | 不输密码不行 | app 提停用请求：`requires authorization`，扩展仍是 `activated enabled` |
 | root 能不能不经界面停用 | 不能 | `sudo systemextensionsctl uninstall`：`no user interaction was possible` |
 | 用 `rm` 删掉 app 之后 | 扩展照样在跑 | 20 秒后仍是 `activated enabled` |
 | 普通用户能不能挪走归 root 所有的 app | 不能 | `mv: … Permission denied` |
 | 临时签名的 app 能不能拿到通知权限 | 能 | `notifications granted: true` |
 
-**没有验证的**（推测可行，由对应步骤的验收确认）：重启后扩展自己起来；扩展里做授权类（不只是通知类）的决定；扩展代 app 弹系统密码框；重装后通知权限还在不在；macOS 26 上能不能激活（用户的两台都是 27.2，只影响虚拟机里的危险检查）。
+**没有验证的**（推测可行，由对应步骤的验收确认）：扩展里做授权类（不只是通知类）的决定；扩展代 app 弹系统密码框；重装后通知权限还在不在；macOS 26 上能不能激活（用户的两台都是 27.2，只影响虚拟机里的危险检查）。
 
 **通信用什么**：用户自己的 `swift-helper-service` 有现成的类型化请求，但它的处理函数拿不到连接、不能反向推送，还会带进一个谁都能往里登记的端点表。Foundation 的 `NSXPCConnection` 在小实验里已经跑通，两个方向都能发。
 
