@@ -14,13 +14,23 @@ final class GuardContext: Sendable {
 
     private let log: EventLog
     private let passLock = OSAllocatedUnfairLock()
-    private let notifier = UserNotifier()
+    private let notificationLimit = NotificationLimit()
+    private let service: GuardServiceHost?
+    private let notify: @Sendable (LoggedEvent) -> Void
     /// Everything that can wait until the decision is made, in order.
     private let reports = DispatchQueue(label: "MassKillGuard.reports")
     private let window = OSAllocatedUnfairLock(initialState: KillWindow())
 
-    init(paths: GuardPaths) {
-        configuration = ConfigurationStore(url: paths.configuration)
+    /// - Parameters:
+    ///   - service: Tells apps about events, if there is one.
+    ///   - notify: Tells the user about an event when no app does.
+    init(
+        paths: GuardPaths, configuration: ConfigurationStore, service: GuardServiceHost? = nil,
+        notify: @escaping @Sendable (LoggedEvent) -> Void = { UserNotifier.notify(about: $0) }
+    ) {
+        self.configuration = configuration
+        self.service = service
+        self.notify = notify
         pass = Pass(url: paths.pass)
         pause = Pause(url: paths.pause)
         log = EventLog(url: paths.log)
@@ -67,10 +77,21 @@ final class GuardContext: Sendable {
     /// Writes an event down, and tells the user when something was stopped.
     /// Returns at once: whoever caused the event waits for the decision.
     func report(_ event: LoggedEvent, source: ProcessIdentifier) {
-        reports.async { [log, notifier] in
+        reports.async { [log, notificationLimit, service, notify] in
             log.append(event)
-            if event.outcome == .stopped {
-                notifier.notify(about: event, source: event.herdrPane ?? "\(source)")
+            // Decided here for both ways, so that one source is not mentioned by
+            // an app and by the guard.
+            let shouldNotify = event.outcome == .stopped && notificationLimit.allows(event.herdrPane ?? "\(source)")
+            guard let service else {
+                if shouldNotify {
+                    notify(event)
+                }
+                return
+            }
+            service.deliver(event, shouldNotify: shouldNotify) { isNotified in
+                if shouldNotify, !isNotified {
+                    notify(event)
+                }
             }
         }
     }

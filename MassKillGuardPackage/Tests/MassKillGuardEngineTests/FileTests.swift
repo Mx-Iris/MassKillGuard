@@ -5,7 +5,7 @@ import MassKillGuardInterface
 import Testing
 
 /// A directory that goes away with the test.
-private final class TemporaryDirectory {
+final class TemporaryDirectory {
     let paths: GuardPaths
     private let url = FileManager.default.temporaryDirectory.appending(path: "MassKillGuardEngineTests-\(UUID().uuidString)")
 
@@ -125,6 +125,24 @@ struct PassTests {
         try pass.grant(until: Date(timeIntervalSinceNow: 60))
         #expect(pass.use())
         #expect(!pass.use())
+    }
+
+    @Test("its end can be read without using it up")
+    func endDate() throws {
+        let directory = try TemporaryDirectory()
+        let pass = Pass(url: directory.paths.pass)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(pass.endDate(at: start) == nil)
+        try pass.grant(until: start + 60)
+        #expect(pass.endDate(at: start) == start + 60)
+        #expect(pass.endDate(at: start + 60) == start + 60)
+        #expect(pass.endDate(at: start + 61) == nil)
+        #expect(pass.use(at: start))
+        #expect(pass.endDate(at: start) == nil)
+        for text in ["", "soon", "nan", "inf"] {
+            try directory.paths.pass.write(Data(text.utf8))
+            #expect(pass.endDate(at: start) == nil)
+        }
     }
 
     @Test("it runs out")

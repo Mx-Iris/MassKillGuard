@@ -13,8 +13,8 @@ struct Allow: ParsableCommand {
     var seconds = 60
 
     func validate() throws {
-        guard 1 ... 3600 ~= seconds else {
-            throw ValidationError("The permission can last from 1 to 3600 seconds.")
+        guard 1 ... Int(Pass.longest) ~= seconds else {
+            throw ValidationError("The permission can last from 1 to \(Int(Pass.longest)) seconds.")
         }
     }
 

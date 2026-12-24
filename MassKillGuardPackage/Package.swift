@@ -68,7 +68,7 @@ let package = Package(
         // see ../Scripts/run-virtual-machine-checks.zsh.
         .executableTarget(
             name: "mass-kill-guard-checks",
-            dependencies: ["MassKillGuardCore", processInformationCore],
+            dependencies: ["MassKillGuardCore", "MassKillGuardInterface", "MassKillGuardEngine", processInformationCore],
             swiftSettings: swiftSettings
         ),
         .target(
@@ -79,7 +79,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MassKillGuardEngineTests",
-            dependencies: ["MassKillGuardCore", "MassKillGuardInterface", "MassKillGuardEngine"],
+            dependencies: ["MassKillGuardCore", "MassKillGuardInterface", "MassKillGuardEngine", processInformationCore],
             swiftSettings: swiftSettings
         ),
         .testTarget(

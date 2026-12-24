@@ -3,10 +3,9 @@ import FoundationToolbox
 import os
 import MassKillGuardInterface
 
-/// Tells whoever is logged in. A command that is stopped only shows
-/// "Killed: 9" and cannot explain anything itself.
-@Loggable(subsystem: "local.mass-kill-guard")
-final class UserNotifier: Sendable {
+/// Keeps a source that goes on and on from causing one notification after the
+/// other.
+final class NotificationLimit: Sendable {
     private let interval: TimeInterval
     private let lastTimes = OSAllocatedUnfairLock(initialState: [String: Date]())
 
@@ -15,15 +14,25 @@ final class UserNotifier: Sendable {
         self.interval = interval
     }
 
-    /// Shows a notification about a kill that was stopped.
-    func notify(about event: LoggedEvent, source: String) {
-        let isNew = lastTimes.withLock { times in
+    /// - Returns: Whether the source was not mentioned lately. It counts as
+    ///   mentioned from now on.
+    func allows(_ source: String) -> Bool {
+        lastTimes.withLock { [interval] times in
             let now = Date()
             times = times.filter { now.timeIntervalSince($0.value) < interval }
             defer { times[source] = times[source] ?? now }
             return times[source] == nil
         }
-        guard isNew, let user = Self.loggedInUser() else {
+    }
+}
+
+/// Tells whoever is logged in when no app does. A command that is stopped only
+/// shows "Killed: 9" and cannot explain anything itself.
+@Loggable(subsystem: "local.mass-kill-guard")
+enum UserNotifier {
+    /// Shows a notification about a kill that was stopped.
+    static func notify(about event: LoggedEvent) {
+        guard let user = loggedInUser() else {
             return
         }
         let place = event.herdrPane.map { "herdr pane \($0)" } ?? event.workingDirectory.map { "in \($0)" }
