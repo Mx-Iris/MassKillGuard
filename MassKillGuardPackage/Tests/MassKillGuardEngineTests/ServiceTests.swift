@@ -1,5 +1,6 @@
 import Dispatch
 import Foundation
+import MassKillGuardCore
 @testable import MassKillGuardEngine
 import MassKillGuardInterface
 import os
