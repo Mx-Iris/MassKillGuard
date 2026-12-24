@@ -449,11 +449,12 @@ C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖�
    - 验收：单元测试；用真实日志画出的截图；虚拟机里拦一次，窗口里出现它
    - 证据：`9da9312` 上单元测试 65 + 54 + 83 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，15 项 PASS，包括 `the window shows it in the list without being told to`；20 MB 的日志窗口 104 毫秒打开
    - 截图：真实日志画出的列表与详情，文字没有截断或错位；要你看：深色外观下工具栏的筛选控件（离屏图里是一片白），列表从工具栏下面滚过时有没有叠字，点菜单里的某一条会不会选中它
-7. **放行、暂停、设置** —— `AuthorizationRequester`、`SettingsModel`、设置窗口
+7. **放行、暂停、设置**（自动检查已过，等用户输密码） —— `AuthorizationRequester`、`SettingsModel`、设置窗口
    - 依赖：步骤 5
    - 行为：输对密码才放行；取消时什么都没变、也不报错；同一分钟里第二次仍要输；不合法的数字不能应用；写坏的配置文件显示原因，不会被覆盖
    - 验收：单元测试；设置窗口截图；要你看：输一次密码放行，再 `pkill -f dummy-`
-   - 证据：
+   - 证据：`29cab86` 上单元测试 97 + 54 + 90 项全过；`check-app.zsh vm@… --update --output …` → 退出码 0，21 项 PASS，包括 `without the password nothing is allowed, and nobody waits any longer`、`the next mass kill goes ahead, and at once nothing is allowed any more`
+   - 截图：设置窗口 7 种状态，文字没有截断；写坏的配置文件原先露出程序内部的报错，已改成说明哪里不对
 8. **通知** —— `NotificationController`
    - 依赖：步骤 6、7
    - 行为：拦下时由 app 发一条，`osascript` 不再发；app 没开时由 `osascript` 发；同一来源 10 秒内一条；「Show」打开那一次的详情；「Allow Next Time…」弹出密码框
