@@ -72,7 +72,7 @@
 - 设置：信号层只记录还是拦、两个上限、时间窗、agent 程序名、受保护的命令、登录时启动。
 - 通知由 app 发，带「Allow Next Time…」和「Show」两个按钮。前者只打开密码框，点它本身不放行。
 
-**放行一次**与命令行的含义相同：60 秒内的下一次大批量杀进程。**限时暂停**是一段时间内超标的也不拦、只记录，最长 1 小时，到点自动恢复；没有「永久关闭」，要长期停用就去系统设置关扩展。暂停期间不消耗「放行一次」。
+**放行一次**与命令行的含义相同：60 秒内的下一次大批量杀进程。**限时暂停**是一段时间内超标的也不拦、只记录，最长 1 小时，到点自动恢复；没有「永久关闭」，要长期停用就去系统设置关扩展。暂停期间不消耗「放行一次」。放行生效的那 60 秒，图标、菜单和窗口都看得出来，用掉就马上消失。
 
 **密码**由扩展来核验，不相信 app 说「已经验证过」：app 把一份授权凭据交给扩展，扩展请系统弹出管理员密码框，通过了才写文件。每次都要重新输，不沿用刚才输过的。看状态、看记录、提前结束暂停不要密码。扩展不靠签名认对方，因为临时签名没有稳定的身份，每次编译都变。
 
@@ -118,6 +118,8 @@
 | `Sources/MassKillGuardAppCore/` · `ExtensionVersion`、`ExtensionActivation` | 新增 | 比较版本；激活状态怎么变 | app target 里的代码单元测试够不着 | 4 |
 | `Sources/MassKillGuardAppCore/` · `GuardConnection`、`GuardModel`、`EventListModel`、`SettingsModel`、`SetupModel` | 新增 | 连接与重连；各界面的状态 | 不依赖 AppKit，可单独测 | 5–8 |
 | `Sources/MassKillGuardAppCore/` · `EventLogFollower`、`EventStore`、`EventDetails`、`MainWindowModel` | 新增 | 一块块读日志、只读新增的；详情的文字；窗口显示引导还是记录 | 日志可能有 20 MB，菜单和窗口共用一份 | 6 |
+| `Sources/MassKillGuardAppCore/GuardRequest.swift` · `GuardRequest`、`RequestAuthorization`、`RequestFailure` | 新增 | 要密码的三种请求；失败时怎么说 | 菜单、窗口、通知都要用 | 7 |
+| `Sources/MassKillGuardInterface/CommandText.swift` · `CommandText` | 新增 | 命令和名字怎么写成一行、怎么读回来 | 设置窗口与密码框里的写法要一致 | 7 |
 | `Sources/MassKillGuardUI/`、`Sources/MassKillGuardApp/` | 新增 | 只做再导出 | 壳只 `import MassKillGuardApp` | 5 |
 | `Tests/MassKillGuardEngineTests/`、`Tests/MassKillGuardAppCoreTests/` | 新增 | 现有 `MassKillGuardTests` 并入前者 | 跟着模块走 | 1–8 |
 | `MassKillGuard.xcodeproj` | 新增 | 两个 target：`MassKillGuard`（app）、`MassKillGuardExtension`（系统扩展） | 包做不出这两种产物 | 4、5 |
@@ -129,6 +131,7 @@
 | `MassKillGuard/InterfaceRenderer.swift` | 新增 | `--render-interface <目录>`：用假数据把各状态的窗口、菜单、图标画成图片 | 从 ssh 截不了虚拟机的屏幕 | 5–8 |
 | `MassKillGuard/AppIcon.icon` | 新增 | 自己画的盾牌加四个小方块 | 没有图标时系统显示通用图标，还会一直记着 | 5 |
 | `MassKillGuard/Settings/` · `SettingsWindowController`、`SettingsViewController` | 新增 | 设置窗口 | — | 7 |
+| `MassKillGuard/RequestPresenter.swift`、`StatusItem/RequestMenu.swift`、`Settings/SettingsCoordinator.swift`、`Settings/LoginItemController.swift` | 新增 | 发请求并说明失败；放行与暂停的菜单项；移除扩展；登录时打开 | 几个入口共用 | 7 |
 | `MassKillGuard/AuthorizationRequester.swift` | 新增 | 做出交给扩展的授权凭据 | — | 7 |
 | `MassKillGuard/Notifications/NotificationController.swift` | 新增 | 发通知，处理两个按钮 | — | 8 |
 | `install.sh` | 修改 | 编译 app 与命令行、由内到外签名、装、迁移旧服务；卸载先停用扩展；`--build-only <目录>` 只编译，`--products <目录>` 装编好的 | 编译和安装常常不在同一台 | 4、9 |
@@ -504,3 +507,6 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-25 | 记录列表用普通数据源，否掉 `NSTableViewDiffableDataSource` | 日志可能有上万条，每次来新事件都比对整份快照太慢；模型自己知道加了哪几条 |
 | 2026-12-25 | 扩展没在运行时先显示引导，也能在同一个窗口里切到记录 | 出事之后最想看的就是记录，这时扩展可能正好没在运行 |
 | 2026-12-25 | 说明文字按结果分开写 | 原来对信号层一律写「was stopped」，只记录、放行、暂停中的都不对 |
+| 2026-12-25 | 设置窗口只记改过的项，没改的跟着新值走 | 命令行也能改设置；整份提交会悄悄盖掉别处刚改的 |
+| 2026-12-25 | 移除扩展后，同一版本不再自动装回 | app 每次启动都会检查扩展，不记下来就等于移除不掉；重新跑 `install.sh` 装的新版本照常激活 |
+| 2026-12-25 | 密码框开着时退出 app 先问一句 | 密码框关不掉，留在屏幕上，输对了也没有用；注销和关机时不问 |
