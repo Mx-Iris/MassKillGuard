@@ -90,14 +90,20 @@ let signalChecks: [Check] = [
         let targets = try Targets(programCount: 8, count: 40)
         defer { try? targets.end() }
         // The log is read while the loop goes on, by the shell that leads to it:
-        // without that shell the signals would come from somebody else.
+        // without that shell the signals would come from somebody else. For the
+        // same reason the loop ends by itself: if it was killed, a `kill` on its
+        // way would go on as a new source, which may end a few more.
+        let end = workspace.appending(path: "end-of-loop").path
+        defer { try? FileManager.default.removeItem(atPath: end) }
         let output = try shell("""
-            (for i in $(seq 1 30); do pgrep -f \(targets.pattern) | xargs kill; sleep 0.4; done) > /dev/null 2>&1 < /dev/null &
-            sleep 8; \(guardian.logCommand); kill -USR1 $!
+            (for i in $(seq 1 30); do pgrep -f \(targets.pattern) | xargs kill; [ -e '\(end)' ] && break; sleep 0.4; done) \
+                > /dev/null 2>&1 < /dev/null &
+            sleep 8; \(guardian.logCommand); touch '\(end)'; wait
             """).output
         try expect(output.contains("\"outcome\":\"stopped\""), "nothing was logged while it went on: \(output.prefix(200))")
         try expect(output.contains("\"workingDirectory\""), "the log does not say where")
-        try expect(targets.survivors().count >= 36, "too few survived")
+        let survivorCount = try targets.survivors().count
+        try expect(survivorCount >= 36, "only \(survivorCount) of 40 survived")
     },
     Check(name: "observing writes down what enforcing would stop") { program in
         let guardian = try Guard(program: program)
