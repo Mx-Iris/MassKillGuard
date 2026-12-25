@@ -63,7 +63,7 @@
 - **Main process**（默认）：只护 `<App>/Contents/MacOS/` 里的可执行文件，也就是用户眼里的「App 还开着」。清理卡住的编译、结束某个网页进程都不受影响。
 - **All processes**：`<App>/` 里的任何可执行文件都护。
 
-**按位置认，不按 bundle id 认**：调试中的 App 常和装好的那份同一个 bundle id，按 id 认就停不掉调试的那份。添加时换成真实路径，去掉符号链接；`/System/Cryptexes/` 与 `/System/Volumes/Preboot/Cryptexes/` 当成同一处。App 被移走后，名单里照样留着，窗口里标出「不在那里了」。
+**按位置认，不按 bundle id 认**：调试中的 App 常和装好的那份同一个 bundle id，按 id 认就停不掉调试的那份。添加时换成真实路径，去掉符号链接；`/System/Cryptexes/` 与 `/System/Volumes/Preboot/Cryptexes/` 当成同一处。App 被移走后，名单里照样留着，窗口里标出「不在那里了」。只有一种例外按名字认：下载后没移动过就打开的 App，系统从一个临时位置运行它，路径里看不出原来在哪，同名的那一项就算它。
 
 **一律拦，不看「Other signals」**：
 
@@ -74,8 +74,10 @@
 **放过谁**：
 
 - 活动监视器：用户本人点的。它发的所有信号都不再管，和程序坞、「强制退出」窗口一致。
-- App 的主进程结束自己的其他进程：选了 All processes 时，App 正常工作也会这么做。
+- App 的主进程结束自己的其他进程：选了 All processes 时，App 正常工作也会这么做。包里另有一个 App 也在名单里时，外层 App 不能结束它。
 - 现有的自己人、系统服务、放行一次、暂停，都照旧适用。
+
+**护不住的要说出来**：启动文件是脚本的 App（进程会是 `/bin/sh`）、iPhone App（运行位置没有证据）能加进名单，但窗口和 `status` 写明护不住；刚加进来还没应用的也标出来。
 
 **改名单要输密码**，和其他设置走同一条路。密码框里先写「不再保护谁」，再写别的改动。
 
@@ -86,6 +88,7 @@
 - 拦正常退出（`quit app "…"`、Command-Q）：没有信号可拦，而且 App 会先走自己的退出流程，能提示保存。
 - 拦 `launchctl kill`、`launchctl bootout`：信号由 `launchd` 发，看不出是谁要求的；拦 `launchd` 会影响系统正常停服务。
 - 按 bundle id 或签名认 App：理由见上。
+- 保护 iPhone App：手上没有能试的，它的进程从哪里运行没有证据。
 - 命令行里增删名单：`status` 能看，改就用窗口，或直接改 JSON。
 - 从菜单栏一键保护某个正在运行的 App：先看名单好不好用。
 
@@ -96,12 +99,13 @@
 | 文件 / 类型 | 动作 | 改什么 | 为什么 | 步骤 |
 |---|---|---|---|---|
 | `MassKillGuardCore/ProtectedApp.swift` · `ProtectedApp` | 新增 | App 的位置与保护范围，判断一个可执行文件受不受保护、是不是主进程 | 名单的一项 | 1 |
-| `MassKillGuardCore/KillPolicy.swift` · `KillPolicy`、`KillTarget` | 修改 | 加 `protectedApps`；`target(…)` 也看它，`KillTarget` 记下是谁受保护，好点对名字；加 `isInternalSignal(from:to:)` | 两层拦截共用同一套规则 | 1 |
+| `MassKillGuardCore/KillPolicy.swift` · `KillPolicy`、`KillTarget` | 修改 | 加 `protectedApps`；`target(…)` 也看它，`KillTarget` 记下是谁受保护，好点对名字；`target(…)` 多一个「谁发的」 | 两层拦截共用同一套规则 | 1 |
+| `MassKillGuardCore/ProtectedAppIndex.swift` · `ProtectedAppIndex` | 新增 | 把名单排成字典，从最里层的 App 往外查 | 名单很长时一条 `pkill` 也不能变慢 | 1 |
 | `MassKillGuardCore/KillWindow.swift` · `KillWindow` | 修改 | 受保护的目标单独拒绝，不算进时间窗，也不把来源标成超标 | 免得连累同一来源的其他信号 | 1 |
 | `MassKillGuardCore/DeadlySignal.swift` · `ActivityMonitor` | 新增 | 认出活动监视器 | 用户本人点的要放过 | 1 |
 | `MassKillGuardInterface/GuardConfiguration.swift` · `GuardConfiguration.problem` | 修改 | 路径不是绝对路径、不以 `.app` 结尾、同一个 App 写了两次，都算写错 | 写错要说出来，不能悄悄不生效 | 1 |
 | `MassKillGuardCoreTests/ProtectedAppTests.swift`、`KillPolicyTests`、`KillWindowTests`，`MassKillGuardEngineTests/FileTests` | 新增 / 修改 | 行为清单里的各条 | — | 1 |
-| `MassKillGuardEngine/SignalGuard.swift` · `SignalGuard`、`SignalBursts` | 修改 | 受保护的不看 `signalMode`，一律拒绝；放过活动监视器和 App 自己的主进程；受保护的与「太多」分开记日志 | 直接 `kill` 也要拦；「它还在运行」不能连带说到别的程序 | 2 |
+| `MassKillGuardEngine/SignalGuard.swift` · `SignalGuard`、`SignalBursts` | 修改 | 受保护的不看 `signalMode`，一律拒绝；放过活动监视器和 App 自己的主进程；受保护的与「太多」分开记日志、分开限流通知 | 直接 `kill` 也要拦；「它还在运行」不能连带说到别的程序 | 2 |
 | `MassKillGuardInterface/ProtectedAppText.swift` · `ProtectedAppText` | 新增 | 把名单写成一行字：范围、不在原处、路径写成了符号链接 | `status` 要用，又要能单独测 | 2 |
 | `mass-kill-guard/ControlCommands.swift` · `Status` | 修改 | 多一行列出受保护的 App，不在原处的标出来 | 界面坏了时也能看 | 2 |
 | `mass-kill-guard-checks/ProtectionChecks.swift` | 新增 | 用临时搭的 `.app` 真的发信号 | 验收 | 2 |
@@ -114,10 +118,10 @@
 | `MassKillGuardAppCore/SettingsModel.swift` · `SettingsModel` | 修改 | 加 `protectedApps`，编辑、还原、别处改过的提示都和其他项一样 | 设置窗口的数据 | 4 |
 | `MassKillGuardAppCore/ProtectedApp+Bundle.swift` | 新增 | 从用户选的文件得到 `ProtectedApp`，换成真实路径 | Safari 这类是符号链接 | 4 |
 | `MassKillGuardAppCore/ProtectedAppRow.swift` · `ProtectedAppRow` | 新增 | 窗口里一行的名字、范围与备注 | 不依赖界面，能单独测 | 4 |
-| `MassKillGuardInterface/ProtectedAppPlace.swift` · `ProtectedAppPlace` | 新增 | App 在原处、不在了、还是写成了符号链接 | `status` 与窗口共用一份判断 | 4 |
+| `MassKillGuardInterface/ProtectedAppPlace.swift` · `ProtectedAppPlace` | 新增 | App 在原处、不在了、写成了符号链接，还是护不住 | `status` 与窗口共用一份判断 | 4 |
 | `MassKillGuardAppCoreTests/SettingsModelTests`、`ProtectedAppBundleTests` | 修改 / 新增 | 行为清单里的各条 | — | 4 |
 | `MassKillGuard/Settings/ProtectedAppsViewController.swift` · `ProtectedAppsViewController`、`ProtectedAppCellView` | 新增 | 名单、添加、移除、选范围、从访达拖进来 | 界面 | 5 |
-| `MassKillGuard/Settings/SettingsViewController.swift` | 修改 | 多一张卡片放名单；改信号层的说明文字 | 界面 | 5 |
+| `MassKillGuard/Settings/SettingsViewController.swift`、`SettingsWindowController.swift` | 修改 | 多一张卡片放名单；改信号层的说明文字；屏幕放不下时上面的卡片滚动 | 界面 | 5 |
 | `MassKillGuard/InterfaceRenderer.swift`、`Scripts/check-app.zsh` | 修改 | 名单为空、有几项、有一项不在原处的画面；检查图片都在 | 验收 | 5 |
 | `README.md`、`Documentations/Guides/UsingMassKillGuard.md`、`Documentations/Internal/MassKillGuardImplementation.md` | 修改 | 怎么用、拦不住什么、为什么受保护的不进时间窗 | 文档同批 | 1–5 |
 
@@ -129,7 +133,8 @@
   MassKillGuardPackage/
     MassKillGuardCore
 +     ProtectedApp                 path + scope: main process | all processes
-~     KillPolicy                   + protectedApps, isInternalSignal(from:to:)
++     ProtectedAppIndex            finds the innermost app of an executable
+~     KillPolicy                   + protectedApps; target(…, sender:)
 ~     KillWindow                   protected targets are judged alone
 +     ActivityMonitor              the user's own hand
     MassKillGuardInterface
@@ -205,7 +210,7 @@
 └─────────────────────────────────────────────┘
 ```
 
-表格固定显示三行高，多了就滚动；窗口总高约 800 点。
+表格固定显示三行高，多了就滚动。窗口总高约 840 点；屏幕放不下时，上面几张卡片在窗口里滚动，「Apply…」那一行和最下面的卡片始终看得见。
 
 层级树：
 
@@ -249,16 +254,14 @@ public struct ProtectedApp: Codable, Hashable, Sendable {
 
     public init(path: FilePath, scope: Scope = .mainProcess)
 
-    /// Whether an executable is the one that the app itself runs as.
-    public func isMainExecutable(_ executablePath: FilePath) -> Bool
-
     /// Whether a process that runs an executable is protected.
     public func protects(_ executablePath: FilePath) -> Bool
 }
 ```
 
 - 手写编码：`path` 存成普通字符串，好让人直接改 JSON；`scope` 缺了当 `mainProcess`。
-- `isMainExecutable`：去掉 App 的路径后，剩下的正好是 `Contents/MacOS/<名字>`；在 Mac 上运行的 iPhone App 是 `Wrapper/<名字>.app/<名字>`。
+- 主进程：去掉 App 的路径后，剩下的正好是 `Contents/MacOS/<名字>`。
+- 临时位置：`/private/var/folders/<两段>/T/AppTranslocation/<UUID>/d/<名字>.app/…`（26.6.2 实测），这时按最后一段的名字认。
 - 比对前两边都把开头的 `/System/Cryptexes/` 换成 `/System/Volumes/Preboot/Cryptexes/`，把 `/System/Volumes/Data/` 去掉。
 - 用 App 自己的路径当前缀来比，不用 `ProgramIdentity`，这样 Xcode 里的「模拟器」也能单独保护。
 
@@ -269,15 +272,25 @@ public struct KillPolicy: Codable, Equatable, Sendable {
     /// The apps that nobody should end by accident. None by default.
     public var protectedApps: [ProtectedApp]
 
-    /// Whether a signal is the business of a protected app alone: its main process
-    /// ends another process of it.
-    public func isInternalSignal(from sender: FilePath, to target: FilePath) -> Bool
+    /// - Parameter sender: The executable of the process that wants to end it, if
+    ///   that is known. The main process of a protected app may end the others.
+    public func target(
+        _ process: ProcessIdentifier, executablePath: FilePath, arguments: [String], herdrPane: String?, sender: FilePath? = nil
+    ) -> KillTarget
+}
+
+/// The protected apps of a policy, arranged so that an executable is looked up
+/// among them instead of being compared with each.
+package struct ProtectedAppIndex: Sendable {
+    package init(_ apps: [ProtectedApp])
+    /// The app that protects a process, or `nil` when none does.
+    package func app(protecting executablePath: FilePath, from sender: FilePath? = nil) -> ProtectedApp?
 }
 ```
 
 `KillWindow.verdict(adding:from:at:policy:)` 在检查过「这个来源已获豁免」之后、计数之前，先看 `target.isProtected`：是就直接返回 `.deny(.protectedProgram(…))`，不动 `activities`。放行一次走的 `usePass` 会再问一遍，仍被拒，于是用掉放行并豁免这个来源，后面的信号都通过。
 
-`SignalGuard.decide(_:)` 里 `isEnforcing` 变成「`signalMode == .enforce`，或目标受保护」。`isInternalSignal` 成立时把目标当成不受保护的，再往下走。
+`SignalGuard.decide(_:)` 里 `isEnforcing` 变成「`signalMode == .enforce`，或目标受保护」。发送者的可执行文件交给 `target(…, sender:)`：从最里层的 App 往外看，先碰到「发送者是它的主进程」就不算受保护，先碰到「它护住目标」就算；不算的仍按普通目标计数。
 
 配置文件：
 
@@ -321,6 +334,7 @@ extension ProtectedApp {
 | 通知标题 | `Protected program not ended` |
 | 通知正文 | `kill 4711 was about to end Xcode.`；整条命令没执行时：`pkill -f cat did not run, because it would have ended 14 processes of 2 programs including Xcode.` 下一行照旧是谁启动的、在哪 |
 | 详情，信号层 | `Xcode is set to be protected. The signal did not reach it, so it still runs.` |
+| 窗口里一行的备注 | `Not at … any more`、`Not protected, because … is not its real path. Add it again.`、`Not protected: it starts with a script.`、`Not protected: iPhone apps run from another place.`、`Not protected until you apply this.` |
 | 密码框，少了 | `no longer protect 1 app: "/Applications/Xcode.app"` |
 | 密码框，范围缩小 | `protect only the main process of 1 app: "…"` |
 | 密码框，多了 | `protect 1 more app: "…"`；范围扩大：`protect all processes of 1 app: "…"` |
@@ -333,7 +347,7 @@ extension ProtectedApp {
 
 ### 用户可见变化
 
-- 设置窗口多一张「Protected Apps」卡片，窗口变高约 190 点。
+- 设置窗口多一张「Protected Apps」卡片，窗口变高约 230 点，屏幕放不下时在里面滚动。
 - 「Never end」里的命令（默认 `herdr server`）从现在起直接 `kill` 也会被拦，以前默认只记录。
 - 活动监视器发的信号不再管，一次选很多个强制退出也不拦。
 
@@ -402,3 +416,6 @@ C1. **检查点：从窗口里保护一个 App，它就杀不掉了** —— 依
 | 2026-12-25 | 受保护的目标不进时间窗 | 它没有真的被结束；进了时间窗会连累同一来源的其他信号，只记录时还会记出误导的日志 |
 | 2026-12-25 | 名单默认为空 | 默认保护某些 App 会让平时的 `killall` 莫名失败 |
 | 2026-12-25 | 用户批准，开始实现 | 每步交给新开的 agent，按顺序做，不并行；用户选定 |
+| 2026-12-25 | 从临时位置运行的 App 按名字认 | 实测系统这样运行下载后没移动过的 App，按位置认就护不住；同名的另一份也会被护住，宁可多护 |
+| 2026-12-25 | 护不住的 App 能加进名单，但写明护不住 | 直接拒绝说不清原因；不说，用户会以为护住了 |
+| 2026-12-25 | 名单排成字典再查 | 逐项比较时，1000 个 App 让一次判断从 0.01 秒变成 0.4 秒；机器忙时可能超过 3 秒的上限而放行 |
