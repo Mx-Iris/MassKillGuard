@@ -1,5 +1,5 @@
 {
-  "originHash" : "14f20563441dcb4bd0fa214166492a2729b9b085ad4564147c01ebb76c814f5c",
+  "originHash" : "ea841e76fb630ac3fef4afddb4faa1f06a3ca35852bc9494c63ec25f44537ce8",
   "pins" : [
     {
       "identity" : "appkitplus-release",
@@ -62,6 +62,15 @@
       "state" : {
         "revision" : "4fb9e7cbb4b8f5a7354005db39447f570d6b3e19",
         "version" : "1.7.3"
+      }
+    },
+    {
+      "identity" : "swift-endpoint-security",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Mx-Iris/swift-endpoint-security.git",
+      "state" : {
+        "revision" : "4133465c9df37b54175a451231fc91af7c5c808d",
+        "version" : "0.1.0"
       }
     },
     {

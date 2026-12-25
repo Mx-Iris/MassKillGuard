@@ -24,8 +24,7 @@ let package = Package(
         .library(name: "MassKillGuardApp", targets: ["MassKillGuardApp"]),
     ],
     dependencies: [
-        // Not published yet, so this is where it lives on the author's Macs.
-        .package(path: "/Volumes/Repositories/Private/Personal/Library/macOS/swift-endpoint-security"),
+        .package(url: "https://github.com/Mx-Iris/swift-endpoint-security.git", from: "0.1.0"),
         .package(url: "https://github.com/Mx-Iris/swift-proc.git", from: "0.1.0"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
         .package(url: "https://github.com/Mx-Iris/FrameworkToolbox.git", from: "0.22.0"),

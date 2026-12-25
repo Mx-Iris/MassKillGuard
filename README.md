@@ -23,7 +23,7 @@ The app shows what was stopped and why. To let a mass kill go ahead, to pause th
 - One of two ways to sign it, because the extension uses Endpoint Security, which needs an entitlement from Apple:
   - **With the development certificate** of a team that has this entitlement, for development at least, and has turned it on for the identifier of the extension. This is the default. It runs on the Macs that are registered with the team. So far it was only tried with System Integrity Protection turned off.
   - **Ad hoc**, with `--ad-hoc`. This needs no certificate, but System Integrity Protection has to be off.
-- To build it: Xcode 27.2, the only version it was built with so far, and [swift-endpoint-security](https://github.com/Mx-Iris/swift-endpoint-security) at the path in `MassKillGuardPackage/Package.swift`.
+- To build it: Xcode 27.2, the only version it was built with so far.
 
 ## Installation
 
@@ -98,3 +98,7 @@ The scripts build on this Mac and run everything in a macOS virtual machine, nev
 The first installation there needs somebody to allow the extension, and uninstalling needs somebody to enter the password. The scripts say when.
 
 The other documents are in Chinese: see [Documentations](Documentations/README.md).
+
+## License
+
+MassKillGuard is available under the MIT license. See [LICENSE](LICENSE).
