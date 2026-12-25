@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import MassKillGuardCore
+import MassKillGuardEngine
 import MassKillGuardInterface
 import ProcessInformationCore
 import System
@@ -153,9 +154,10 @@ final class Guard {
 
     /// - Parameters:
     ///   - program: The command line.
+    ///   - policy: Its rules, if they are not the standard ones.
     ///   - knowsNoSources: Whether the first kill has to lead to a notification,
     ///     whoever was mentioned before.
-    init(program: String, enforcesSignals: Bool = false, knowsNoSources: Bool = false) throws {
+    init(program: String, policy: KillPolicy? = nil, enforcesSignals: Bool = false, knowsNoSources: Bool = false) throws {
         self.program = program
         if InstalledGuard.isTested {
             root = URL(filePath: "/", directoryHint: .isDirectory)
@@ -168,6 +170,9 @@ final class Guard {
             logStart = currentLogPosition()
         } else {
             root = workspace.appending(path: "root-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        }
+        if let policy {
+            try apply(policy)
         }
         if enforcesSignals {
             try expectEqual(command("enforce").status, 0, "enforce")
@@ -225,6 +230,11 @@ final class Guard {
             crash()
             try start()
         }
+    }
+
+    /// Changes its rules. They count from the next signal on.
+    func apply(_ policy: KillPolicy) throws {
+        try ConfigurationStore(url: GuardPaths(root: root.path).configuration).update { $0.policy = policy }
     }
 
     func command(_ arguments: String..., user: String? = nil) throws -> CommandResult {

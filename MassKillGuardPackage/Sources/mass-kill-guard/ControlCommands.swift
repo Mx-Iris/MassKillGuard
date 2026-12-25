@@ -1,5 +1,6 @@
 import ArgumentParser
 import Foundation
+import MassKillGuardCore
 import MassKillGuardEngine
 import MassKillGuardInterface
 
@@ -105,9 +106,12 @@ struct Status: ParsableCommand {
             throw ExitCode(1)
         }
         let store = ConfigurationStore(url: common.paths.configuration)
-        let mode = store.current.signalMode
+        let configuration = store.current
         print("running since \(state.startDate.formatted(date: .abbreviated, time: .standard))")
-        print("pkill and killall: enforcing, signals: \(mode == .enforce ? "enforcing" : "observing")")
+        print("pkill and killall: enforcing, signals: \(configuration.signalMode == .enforce ? "enforcing" : "observing")")
+        if !configuration.policy.protectedApps.isEmpty {
+            print("protected apps: \(ProtectedAppText.text(of: configuration.policy.protectedApps))")
+        }
         if let end = Pause(url: common.paths.pause).endDate() {
             print("paused until \(end.formatted(date: .omitted, time: .standard)): nothing is stopped")
         }

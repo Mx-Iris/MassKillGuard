@@ -53,7 +53,7 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 | 2 个以上 agent 会话 | `claude`、`codex`、`agy`；同一个 herdr 窗格里的算一个会话 |
 | `herdr server` | 一个就拦，它一死所有窗格都没了 |
 
-不算进去的：同一个终端窗格里启动的东西，别的窗格算；没有权限结束的；系统服务发的信号。打开信号层后实测注销和重启各一次，没有拦任何东西。
+不算进去的：同一个终端窗格里启动的东西，别的窗格算；没有权限结束的；系统服务和活动监视器发的信号。打开信号层后实测注销和重启各一次，没有拦任何东西。
 
 ## 确实要杀一大片
 
@@ -71,7 +71,7 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 
 | 设置 | 意思 | 默认 |
 |---|---|---|
-| `Other signals` | `Only record` 只记录，`Stop` 拦下。`pkill`、`killall` 不受它影响，一直会拦 | `Only record` |
+| `Other signals` | `Only record` 只记录，`Stop` 拦下。`pkill`、`killall` 不受它影响，一直会拦；`Never end` 里的命令和受保护的 App 也一样 | `Only record` |
 | `Stop at` … `programs` | 几种不同的程序算太多，0 表示不限 | 5 |
 | `Stop at` … `agent sessions` | 几个 agent 会话算太多，0 表示不限 | 2 |
 | `Within` … `seconds` | 同一来源的信号隔多久以内算同一次。写 0 就每个信号单独看，循环 `kill` 基本拦不住 | 1 |
@@ -90,7 +90,7 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 命令行不经过 app，直接读写守卫的文件，两边看到的是同一份事实：
 
 ```sh
-mass-kill-guard status             # 在不在运行、暂停到几点、配置有没有写错
+mass-kill-guard status             # 在不在运行、保护了哪些 App、暂停到几点、配置有没有写错
 mass-kill-guard log --json         # 每次记录的全部细节
 sudo mass-kill-guard allow         # 放行一次，--for 300 可以改时长
 sudo mass-kill-guard pause         # 暂停 15 分钟，--for 最长 3600 秒

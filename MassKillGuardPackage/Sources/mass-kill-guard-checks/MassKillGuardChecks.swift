@@ -28,6 +28,9 @@ struct MassKillGuardChecks {
         if arguments.count == 2, arguments[1] == "nothing" {
             exit(0)
         }
+        if arguments.count > 2, arguments[1] == "end" {
+            end(arguments.dropFirst(2).compactMap { pid_t($0) })
+        }
         if arguments.count == 2, arguments[1] == "credential" {
             offerCredential()
         }
@@ -56,7 +59,8 @@ struct MassKillGuardChecks {
         }
         let filter = arguments.count > 2 ? arguments[2] : ""
         let allowsDanger = ProcessInfo.processInfo.environment["ALLOWS_DANGEROUS_CHECKS"] != nil
-        let checks = selectionChecks + launchChecks + signalChecks + pauseChecks + authorizationChecks + installedChecks
+        let checks = selectionChecks + launchChecks + signalChecks + protectionChecks + pauseChecks
+            + authorizationChecks + installedChecks
         let selected = checks.filter { filter.isEmpty || $0.name.contains(filter) }
         var passedCount = 0
         var failedCount = 0
@@ -90,6 +94,17 @@ struct MassKillGuardChecks {
         }
         print("\(passedCount) passed, \(failedCount) failed")
         exit(failedCount == 0 && passedCount > 0 ? 0 : 1)
+    }
+
+    /// Asks processes to end, for the checks in which it matters which program
+    /// does that. The status is the last error, or 0.
+    private static func end(_ processes: [pid_t]) -> Never {
+        var status: Int32 = 0
+        // Everything below that means more than one process.
+        for process in processes where process > 1 && kill(process, SIGTERM) != 0 {
+            status = errno
+        }
+        exit(status)
     }
 
     /// Ends what an interrupted run has left behind. A guard among it would

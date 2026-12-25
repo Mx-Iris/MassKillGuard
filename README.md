@@ -31,7 +31,7 @@ Run this as yourself, while you are logged in at the screen:
 
 It builds everything, installs it and opens the app. The first time, macOS wants you to allow the extension: turn on MassKillGuard in System Settings > General > Login Items & Extensions > Endpoint Security Extensions. The script and the window of the app both wait for that. The window also offers to turn on notifications.
 
-`pkill` and `killall` are stopped from then on. Other signals are only recorded at first, so that you can see whether anything useful would be stopped. When the list in the window looks right, choose Settings… in the menu and set "Other signals" to "Stop".
+`pkill` and `killall` are stopped from then on. Other signals are only recorded at first, so that you can see whether anything useful would be stopped. Those to something that is set to be protected, such as the server of herdr, are always stopped. When the list in the window looks right, choose Settings… in the menu and set "Other signals" to "Stop".
 
 **Updating** is the same command. The settings and the log stay, and nobody has to allow the extension again.
 
@@ -59,7 +59,7 @@ Everything also works in a terminal, for instance when the app does not:
 | Command | What it does |
 |---|---|
 | `mass-kill-guard check pkill -f cat` | Shows whom a command would end, without running it |
-| `mass-kill-guard status` | Shows whether the guard runs, and what it did in the last 7 days |
+| `mass-kill-guard status` | Shows whether the guard runs, which apps are protected, and what it did in the last 7 days |
 | `mass-kill-guard log` | Shows the latest mass kills; `--json` with every detail |
 | `sudo mass-kill-guard allow` | Lets the next mass kill within 60 seconds go ahead |
 | `sudo mass-kill-guard pause` | Stops nothing for 15 minutes and only records it; `--for` takes up to 3600 seconds |

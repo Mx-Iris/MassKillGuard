@@ -421,7 +421,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td><code>MassKillGuardCore/DeadlySignal.swift</code> · <code>ActivityMonitor</code></td><td><span class="tag tag-added">新增</span></td><td>认出活动监视器</td><td>用户本人点的要放过</td><td class="numeric">1</td></tr>
       <tr><td><code>MassKillGuardInterface/GuardConfiguration.swift</code> · <code>GuardConfiguration.problem</code></td><td><span class="tag tag-changed">修改</span></td><td>路径不是绝对路径、不以 <code>.app</code> 结尾、同一个 App 写了两次，都算写错</td><td>写错要说出来，不能悄悄不生效</td><td class="numeric">1</td></tr>
       <tr><td><code>MassKillGuardCoreTests/ProtectedAppTests.swift</code>、<code>KillPolicyTests</code>、<code>KillWindowTests</code>，<code>MassKillGuardEngineTests/FileTests</code></td><td><span class="tag tag-added">新增</span> <span class="tag tag-changed">修改</span></td><td>行为清单里的各条</td><td>—</td><td class="numeric">1</td></tr>
-      <tr><td><code>MassKillGuardEngine/SignalGuard.swift</code> · <code>SignalGuard</code></td><td><span class="tag tag-changed">修改</span></td><td>受保护的不看 <code>signalMode</code>，一律拒绝；放过活动监视器和 App 自己的主进程</td><td>直接 <code>kill</code> 也要拦</td><td class="numeric">2</td></tr>
+      <tr><td><code>MassKillGuardEngine/SignalGuard.swift</code> · <code>SignalGuard</code>、<code>SignalBursts</code></td><td><span class="tag tag-changed">修改</span></td><td>受保护的不看 <code>signalMode</code>，一律拒绝；放过活动监视器和 App 自己的主进程；受保护的与「太多」分开记日志</td><td>直接 <code>kill</code> 也要拦；「它还在运行」不能连带说到别的程序</td><td class="numeric">2</td></tr>
+      <tr><td><code>MassKillGuardInterface/ProtectedAppText.swift</code> · <code>ProtectedAppText</code></td><td><span class="tag tag-added">新增</span></td><td>把名单写成一行字：范围、不在原处、路径写成了符号链接</td><td><code>status</code> 要用，又要能单独测</td><td class="numeric">2</td></tr>
       <tr><td><code>mass-kill-guard/ControlCommands.swift</code> · <code>Status</code></td><td><span class="tag tag-changed">修改</span></td><td>多一行列出受保护的 App，不在原处的标出来</td><td>界面坏了时也能看</td><td class="numeric">2</td></tr>
       <tr><td><code>mass-kill-guard-checks/ProtectionChecks.swift</code></td><td><span class="tag tag-added">新增</span></td><td>用临时搭的 <code>.app</code> 真的发信号</td><td>验收</td><td class="numeric">2</td></tr>
       <tr><td><code>MassKillGuardEngine/SettingsChange.swift</code> · <code>SettingsChange</code></td><td><span class="tag tag-changed">修改</span></td><td>写明少保护了谁、范围缩小了谁、多保护了谁</td><td>输密码的人要看到</td><td class="numeric">3</td></tr>
@@ -527,7 +528,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           <tr><td>密码框，少了</td><td><code>no longer protect 1 app: "/Applications/Xcode.app"</code></td></tr>
           <tr><td>密码框，范围缩小</td><td><code>protect only the main process of 1 app: "…"</code></td></tr>
           <tr><td>密码框，多了</td><td><code>protect 1 more app: "…"</code></td></tr>
-          <tr><td><code>mass-kill-guard status</code></td><td><code>protected apps: Xcode, Google Chrome (all processes), Notes+ (not there any more)</code></td></tr>
+          <tr><td><code>mass-kill-guard status</code></td><td><code>protected apps: Xcode, Google Chrome (all processes), Notes+ (not there any more)</code>；写成符号链接的：<code>Safari (not protected, its path has to be /System/Volumes/Preboot/…/Safari.app)</code></td></tr>
         </tbody>
       </table>
       </div>
@@ -596,7 +597,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <li>证据：（实现时填）</li>
       </ul>
     </li>
-    <li><strong>两层拦截</strong> —— <code>SignalGuard</code>、<code>Status</code>、<code>ProtectionChecks</code>
+    <li><strong>两层拦截</strong>（待验证） —— <code>SignalGuard</code>、<code>Status</code>、<code>ProtectionChecks</code>
       <ul>
         <li>依赖：步骤 1</li>
         <li>行为：信号层只记录时，<code>kill</code> 受保护的主进程得到 <code>Operation not permitted</code>，进程还在，日志是 <code>stopped</code>；<code>pkill</code>、<code>killall</code> 命中它时不执行；它的辅助进程照常能杀，改成全护后不能；<code>herdr server</code> 同样一律拦；放行一次后能杀；暂停时能杀并记成 <code>paused</code>；App 的主进程能结束自己的辅助进程；一串进程号里只有受保护的留下</li>

@@ -14,7 +14,7 @@ struct SignalGuard: Sendable {
         let target = request.event.target
         guard DeadlySignal.numbers.contains(request.event.signal.rawValue),
               target.processIdentifier != sender.processIdentifier, target.processIdentifier != .launchd,
-              !(sender.isPlatformBinary && SystemService.contains(sender.executable.path)),
+              !Self.isTrusted(sender.executable.path, isPlatformBinary: sender.isPlatformBinary),
               Self.mayEnd(target.auditToken, by: sender.auditToken) else {
             return .allow
         }
@@ -25,10 +25,14 @@ struct SignalGuard: Sendable {
 
         let configuration = context.configuration.current
         let arguments = ProcessArguments(of: target.processIdentifier)
-        let killTarget = configuration.policy.target(
+        var killTarget = configuration.policy.target(
             target.processIdentifier, executablePath: target.executable.path, arguments: arguments?.arguments ?? [],
             herdrPane: arguments?.environmentValue(named: "HERDR_PANE_ID")
         )
+        // An app may end its own helpers. They still count like any other target.
+        if configuration.policy.isInternalSignal(from: sender.executable.path, to: target.executable.path) {
+            killTarget.protection = nil
+        }
         // A service that starts a program for somebody is not behind what the
         // program does.
         let sources = [sender.processIdentifier] + lineage.dropFirst().filter { ancestor in
@@ -45,7 +49,9 @@ struct SignalGuard: Sendable {
             report(sender, sources: sources, targets: targets, reason: reason, outcome: .paused)
             return .allow
         }
-        let isEnforcing = configuration.signalMode == .enforce
+        // The mode is there because a number can be wrong about a kill that is
+        // meant. Somebody has named what is protected, so there is no doubt.
+        let isEnforcing = configuration.signalMode == .enforce || killTarget.isProtected
         if isEnforcing {
             let (isAllowed, isFirst) = context.usePass(for: killTarget, from: sources, policy: configuration.policy)
             if isFirst {
@@ -59,6 +65,15 @@ struct SignalGuard: Sendable {
         return isEnforcing ? .deny : .allow
     }
 
+    /// Whether a program ends others as a part of its work, or because somebody
+    /// has picked them on the screen.
+    ///
+    /// - Parameter isPlatformBinary: Whether the program is one of the system. The
+    ///   path alone does not tell that.
+    static func isTrusted(_ executablePath: FilePath, isPlatformBinary: Bool) -> Bool {
+        isPlatformBinary && (SystemService.contains(executablePath) || ActivityMonitor.contains(executablePath))
+    }
+
     /// Whether the kernel would let the signal through at all.
     private static func mayEnd(_ target: AuditToken, by sender: AuditToken) -> Bool {
         let user = sender.effectiveUserIdentifier
@@ -70,7 +85,8 @@ struct SignalGuard: Sendable {
         reason: Verdict.Reason, outcome: LoggedEvent.Outcome
     ) {
         let source = sources.last ?? sender.processIdentifier
-        guard context.bursts.add(targets, from: source, outcome: outcome) else {
+        let series = SignalBursts.Series(source: source, outcome: outcome, reason: reason)
+        guard context.bursts.add(targets, to: series) else {
             return
         }
         let arguments = ProcessArguments(of: sender.processIdentifier)
@@ -87,7 +103,7 @@ struct SignalGuard: Sendable {
         // everything together.
         Task { [context] in
             var event = event
-            event.programs = await context.bursts.finish(source, outcome: outcome).countsByProgram
+            event.programs = await context.bursts.finish(series).countsByProgram
             context.report(event, source: source)
         }
     }
@@ -97,10 +113,20 @@ struct SignalGuard: Sendable {
 ///
 /// A pause can end while a source goes on. What is stopped from then on is
 /// collected separately: otherwise nobody would hear that anything was stopped.
+/// So is what was spared because it is protected: that it still runs is not true
+/// of everything else that the source aimed at.
 final class SignalBursts: Sendable {
-    private struct Series: Hashable {
+    /// Signals that make up one event.
+    struct Series: Hashable {
         var source: ProcessIdentifier
         var outcome: LoggedEvent.Outcome
+        var isAboutProtection: Bool
+
+        init(source: ProcessIdentifier, outcome: LoggedEvent.Outcome, reason: Verdict.Reason) {
+            self.source = source
+            self.outcome = outcome
+            isAboutProtection = if case .protectedProgram = reason { true } else { false }
+        }
     }
 
     private struct Burst {
@@ -115,9 +141,8 @@ final class SignalBursts: Sendable {
     private let longestTime = Duration.seconds(5)
 
     /// - Returns: Whether this is the first of a series.
-    func add(_ targets: [KillTarget], from source: ProcessIdentifier, outcome: LoggedEvent.Outcome) -> Bool {
-        let series = Series(source: source, outcome: outcome)
-        return bursts.withLock { bursts in
+    func add(_ targets: [KillTarget], to series: Series) -> Bool {
+        bursts.withLock { bursts in
             let isFirst = bursts[series] == nil
             bursts[series, default: Burst(targets: [], lastTime: .now)].targets.formUnion(targets)
             bursts[series]?.lastTime = .now
@@ -126,8 +151,7 @@ final class SignalBursts: Sendable {
     }
 
     /// Waits until the source is quiet and returns whom it aimed at.
-    func finish(_ source: ProcessIdentifier, outcome: LoggedEvent.Outcome) async -> [KillTarget] {
-        let series = Series(source: source, outcome: outcome)
+    func finish(_ series: Series) async -> [KillTarget] {
         while true {
             try? await Task.sleep(for: quietTime / 2)
             let targets: [KillTarget]? = bursts.withLock { [quietTime, longestTime] bursts in

@@ -101,7 +101,8 @@
 | `MassKillGuardCore/DeadlySignal.swift` · `ActivityMonitor` | 新增 | 认出活动监视器 | 用户本人点的要放过 | 1 |
 | `MassKillGuardInterface/GuardConfiguration.swift` · `GuardConfiguration.problem` | 修改 | 路径不是绝对路径、不以 `.app` 结尾、同一个 App 写了两次，都算写错 | 写错要说出来，不能悄悄不生效 | 1 |
 | `MassKillGuardCoreTests/ProtectedAppTests.swift`、`KillPolicyTests`、`KillWindowTests`，`MassKillGuardEngineTests/FileTests` | 新增 / 修改 | 行为清单里的各条 | — | 1 |
-| `MassKillGuardEngine/SignalGuard.swift` · `SignalGuard` | 修改 | 受保护的不看 `signalMode`，一律拒绝；放过活动监视器和 App 自己的主进程 | 直接 `kill` 也要拦 | 2 |
+| `MassKillGuardEngine/SignalGuard.swift` · `SignalGuard`、`SignalBursts` | 修改 | 受保护的不看 `signalMode`，一律拒绝；放过活动监视器和 App 自己的主进程；受保护的与「太多」分开记日志 | 直接 `kill` 也要拦；「它还在运行」不能连带说到别的程序 | 2 |
+| `MassKillGuardInterface/ProtectedAppText.swift` · `ProtectedAppText` | 新增 | 把名单写成一行字：范围、不在原处、路径写成了符号链接 | `status` 要用，又要能单独测 | 2 |
 | `mass-kill-guard/ControlCommands.swift` · `Status` | 修改 | 多一行列出受保护的 App，不在原处的标出来 | 界面坏了时也能看 | 2 |
 | `mass-kill-guard-checks/ProtectionChecks.swift` | 新增 | 用临时搭的 `.app` 真的发信号 | 验收 | 2 |
 | `MassKillGuardEngine/SettingsChange.swift` · `SettingsChange` | 修改 | 写明少保护了谁、范围缩小了谁、多保护了谁 | 输密码的人要看到 | 3 |
@@ -313,7 +314,7 @@ extension ProtectedApp {
 | 密码框，少了 | `no longer protect 1 app: "/Applications/Xcode.app"` |
 | 密码框，范围缩小 | `protect only the main process of 1 app: "…"` |
 | 密码框，多了 | `protect 1 more app: "…"` |
-| `mass-kill-guard status` | `protected apps: Xcode, Google Chrome (all processes), Notes+ (not there any more)` |
+| `mass-kill-guard status` | `protected apps: Xcode, Google Chrome (all processes), Notes+ (not there any more)`；写成符号链接的：`Safari (not protected, its path has to be /System/Volumes/Preboot/…/Safari.app)` |
 
 密码框里的路径太长时截掉前面，留下末尾的 App 名。
 
@@ -342,7 +343,7 @@ extension ProtectedApp {
    - 行为：只护主进程时辅助进程不受保护；全护时包里任何可执行文件都受保护；名字只是开头相同的另一个 App（`Xcode.app` 与 `Xcode-26.6.0.app`）不受影响；Xcode 里的「模拟器」能单独保护；两种 Cryptex 写法算同一处；一个受保护的目标单独被拒，同一来源的下一个信号照常；受保护的不计入「太多」；路径写错或重复时说出哪里错；缺 `scope` 时只护主进程
    - 验收：单元测试 → 退出码 0；`mass-kill-guard check killall <名字>` 对一个临时 `.app` 说会拦、对它的辅助进程说不拦
    - 证据：（实现时填）
-2. **两层拦截** —— `SignalGuard`、`Status`、`ProtectionChecks`
+2. **两层拦截**（待验证） —— `SignalGuard`、`Status`、`ProtectionChecks`
    - 依赖：步骤 1
    - 行为：信号层只记录时，`kill` 受保护的主进程得到 `Operation not permitted`，进程还在，日志是 `stopped`；`pkill`、`killall` 命中它时不执行；它的辅助进程照常能杀，改成全护后不能；`herdr server` 同样一律拦；放行一次后能杀；暂停时能杀并记成 `paused`；App 的主进程能结束自己的辅助进程；一串进程号里只有受保护的留下
    - 验收：`run-virtual-machine-checks.zsh --installed` → 退出码 0，新增的 `protection:` 各项全过
