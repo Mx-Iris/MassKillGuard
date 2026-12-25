@@ -13,6 +13,8 @@ MassKillGuard is an app in the menu bar with a system extension. The extension d
 
 Too much means five different programs, two conversations with coding agents, or the server of [herdr](https://herdr.dev). A hundred processes of the same program are fine, and so is ending what one has started oneself.
 
+You can also list apps that no command may end, not even one at a time. Quitting them yourself, in the Dock or in Activity Monitor for instance, works as before.
+
 The app shows what was stopped and why. To let a mass kill go ahead, to pause the guard or to change its settings, somebody has to enter the password of an administrator, so an agent cannot do any of that by itself.
 
 ## Requirements
@@ -32,6 +34,8 @@ Run this as yourself, while you are logged in at the screen:
 It builds everything, installs it and opens the app. The first time, macOS wants you to allow the extension: turn on MassKillGuard in System Settings > General > Login Items & Extensions > Endpoint Security Extensions. The script and the window of the app both wait for that. The window also offers to turn on notifications.
 
 `pkill` and `killall` are stopped from then on. Other signals are only recorded at first, so that you can see whether anything useful would be stopped. Those to something that is set to be protected, such as the server of herdr, are always stopped. When the list in the window looks right, choose Settings… in the menu and set "Other signals" to "Stop".
+
+To protect an app, add it to "Protected Apps" in the same window, or drag it there from the Finder. "Main process" keeps the app open and is enough for most; "All processes" also protects everything else inside of it, such as the compilers in Xcode.
 
 **Updating** is the same command. The settings and the log stay, and nobody has to allow the extension again.
 

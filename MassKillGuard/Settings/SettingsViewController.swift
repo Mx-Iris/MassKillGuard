@@ -43,6 +43,10 @@ final class SettingsViewController: XiblessViewController<NSView> {
     private var problemRows: [SettingsModel.Field: (row: NSGridRow, label: NSTextField)] = [:]
 
     private lazy var settingsCardView = CardView(makeSettingsView())
+    private(set) lazy var protectedAppsViewController = ProtectedAppsViewController(
+        settingsModel: settingsModel, width: Self.cardContentWidth
+    )
+    private lazy var protectedAppsCardView = CardView(protectedAppsViewController.view)
     private let progressIndicator = NSProgressIndicator()
     private let passwordLabel = NSTextField(labelWithString: "")
     private lazy var revertButton = Button(title: "Revert", target: self, action: #selector(revert))
@@ -85,9 +89,11 @@ final class SettingsViewController: XiblessViewController<NSView> {
         applyButton.keyEquivalent = "\r"
         applyView.detachesHiddenViews = true
 
+        addChild(protectedAppsViewController)
         let stackView = VStackView(alignment: .leading, spacing: 14) {
             noticeCardView.stackView.fill()
             settingsCardView.stackView.fill()
+            protectedAppsCardView.stackView.fill()
             applyView.stackView.customSpacing(24).stackView.fill()
             CardView(makeAppView()).stackView.fill()
         }
@@ -192,7 +198,10 @@ final class SettingsViewController: XiblessViewController<NSView> {
 
         signalModePopUp.setAccessibilityLabel("Other signals")
         _ = addRow(titles[0], signalModePopUp, placement: .leading)
-        _ = addText("pkill and killall are always stopped when they would end too many programs.", color: .secondaryLabelColor)
+        _ = addText("""
+        pkill and killall are always stopped when they would end too many programs, and so is any signal that would end a \
+        protected app or a command in “Never end”.
+        """, color: .secondaryLabelColor)
         endGroup()
         addNumber(titles[1], programLimitField, unit: "programs", field: .programLimit)
         addNumber(nil, sessionLimitField, unit: "agent sessions", field: .agentSessionLimit)
@@ -240,6 +249,7 @@ final class SettingsViewController: XiblessViewController<NSView> {
         observe { [unowned self] in
             showNotice(settingsModel.notice)
             settingsCardView.isHidden = !settingsModel.hasSettings
+            protectedAppsCardView.isHidden = !settingsModel.hasSettings
             applyView.isHidden = !settingsModel.hasSettings
             fitWindow()
         }
@@ -271,7 +281,7 @@ final class SettingsViewController: XiblessViewController<NSView> {
         }
         observe { [unowned self] in
             // Everything that the line has, so that this is called when it changes.
-            _ = (settingsModel.hasSettings, settingsModel.isEdited, settingsModel.signalMode)
+            _ = (settingsModel.hasSettings, settingsModel.isEdited, settingsModel.signalMode, settingsModel.protectedApps)
             _ = SettingsModel.Field.allCases.map { settingsModel[$0] }
             // By then the controls have it too.
             DispatchQueue.main.async { [weak self] in self?.logContents() }
@@ -316,7 +326,8 @@ final class SettingsViewController: XiblessViewController<NSView> {
         }
         let contents = """
         signals=\(Self.signalModes[signalModePopUp.indexOfSelectedItem].rawValue) programs=\(programLimitField.stringValue) \
-        sessions=\(sessionLimitField.stringValue) seconds=\(windowField.stringValue) edited=\(settingsModel.isEdited)
+        sessions=\(sessionLimitField.stringValue) seconds=\(windowField.stringValue) \
+        apps=\(protectedAppsViewController.tableView.numberOfRows) edited=\(settingsModel.isEdited)
         """
         if contents != loggedContents {
             loggedContents = contents

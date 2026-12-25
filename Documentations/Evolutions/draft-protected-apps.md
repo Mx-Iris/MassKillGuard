@@ -369,7 +369,7 @@ extension ProtectedApp {
    - 行为：加、删、改范围之后能还原；同一个 App 加两次只有一项；选中符号链接时存真实位置；选的不是 App 时不加；别处改了名单时提示；没改过的名单跟着新值走
    - 验收：单元测试 → 退出码 0，其中一项用系统的 `/Applications/Safari.app`
    - 证据：（实现时填）
-5. **设置窗口的界面** —— `ProtectedAppsViewController`、`SettingsViewController`、`InterfaceRenderer`、`check-app.zsh`
+5. **设置窗口的界面**（待验证） —— `ProtectedAppsViewController`、`SettingsViewController`、`InterfaceRenderer`、`check-app.zsh`
    - 依赖：步骤 4
    - 行为：显示图标、名字与范围；不在原处的标出来；空名单有说明；没有选中时「Remove」是灰的；等密码时不能改；名单多时只滚动名单，窗口不变高
    - 验收：`check-app.zsh --update --output` → 退出码 0，亲眼看三种状态的深浅色图片；要你看：从访达拖进来、「Add…」的面板、Delete 键

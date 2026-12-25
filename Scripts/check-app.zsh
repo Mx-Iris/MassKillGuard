@@ -165,6 +165,23 @@ settingsWindowFollows() {
     sudo mass-kill-guard enforce && waitFor 'app: settings signals=enforce programs=* edited=false'
 }
 
+# With the owner and the rights that the guard gives the file.
+replaceSettings() { # <file>
+    sudo install -m 644 -o root -g wheel $1 new-settings && sudo mv new-settings $settings
+}
+
+# The command line cannot protect an app, so this writes the file. No other settings can pass for
+# these, because nobody else sets this limit.
+settingsWindowShowsProtectedApp() {
+    local result=1
+    sudo cat $settings > settings-before || return 1
+    print -r -- '{ "signalMode": "enforce", "policy": { "programLimit": 47,
+        "protectedApps": [{ "path": "/System/Applications/Calculator.app" }] } }' > settings-with-app
+    replaceSettings settings-with-app && waitFor 'app: settings signals=enforce programs=47 * apps=1 edited=false' && result=0
+    # Whatever has come of it, the checks that follow need the limits as they were.
+    replaceSettings settings-before && waitFor 'app: settings signals=enforce programs=* edited=false' && return $result
+}
+
 # After a crash the app either never said that the extension is away, because it was back that soon,
 # or said so within five seconds.
 crashShowsInTime() {
@@ -336,7 +353,7 @@ interfaceIsDrawn() {
             [[ -s pictures/$needed ]] || { print "there is no $needed"; return 1; }
         done
     done
-    for state in unchanged changed invalid changed-elsewhere broken-file not-running waiting; do
+    for state in unchanged changed invalid changed-elsewhere broken-file not-running waiting protected-apps{,-missing,-many}; do
         for needed in settings-$state-{light,dark}.png; do
             [[ -s pictures/$needed ]] || { print "there is no $needed"; return 1; }
         done
@@ -417,6 +434,7 @@ if [[ ${1:-} == --inside ]]; then
     expect 'without the password nothing is allowed, and nobody waits any longer' nothingIsAllowedWithoutPassword
     [[ -e refusal ]] && sed 's/^/      /' refusal
     expect 'an open settings window follows the command line' settingsWindowFollows
+    expect 'it shows an app that somebody has protected in the file' settingsWindowShowsProtectedApp
     expect 'it connects again after a crash of the extension, and says in time that it was away' crashShowsInTime
     [[ -e absence ]] && sed 's/^/      /' absence
     expect 'six programs run' startTargets

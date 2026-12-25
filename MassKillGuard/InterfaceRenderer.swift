@@ -1,5 +1,6 @@
 import AppKit
 import MassKillGuardApp
+import System
 
 /// Draws the interface into files without opening anything, with made-up data or
 /// with the events of a log. It neither talks to the extension nor asks the system
@@ -120,6 +121,7 @@ struct InterfaceRenderer {
         }
         try checkScrolling()
         try checkBottomBar()
+        try checkProtectedApps()
     }
 
     /// Draws the events of a real log, with the latest one selected.
@@ -141,18 +143,7 @@ struct InterfaceRenderer {
 
     private func writePictures(of scene: SettingsScene) throws {
         for (appearanceName, appearance) in Self.appearances {
-            let models = Models()
-            models.guardModel.show(scene.status)
-            let version = ExtensionVersion("2026.1224.2105")
-            var activation = ExtensionActivation(bundledVersion: version)
-            activation.activationHasFinished(needsRestart: false)
-            let settingsModel = SettingsModel(guardModel: models.guardModel) { [activation] in activation }
-            settingsModel.loginItem = scene.loginItem
-            scene.edit(settingsModel)
-            models.guardModel.show(scene.laterStatus ?? scene.status, pendingRequest: scene.pendingRequest)
-            let controller = SettingsWindowController(settingsModel: settingsModel, actions: SettingsViewController.Actions(
-                showSetup: {}, showFile: {}, setOpensAtLogin: { _ in }, openLoginItemSettings: {}, removeExtension: {}
-            ))
+            let controller = Self.makeSettingsWindowController(for: scene).controller
             try write(Self.picture(of: controller.window, appearance: appearance), to: "settings-\(scene.name)-\(appearanceName).png")
         }
     }
@@ -242,17 +233,39 @@ struct InterfaceRenderer {
             Unexpected character '}' around line 4, column 1.
             """)),
             SettingsScene(name: "not-running", loginItem: .needsApproval),
-            SettingsScene(name: "waiting", status: status(.observe), pendingRequest: .apply(GuardConfiguration()), edit: edit),
+            SettingsScene(
+                name: "waiting", status: status(.observe, protectedApps: someProtectedApps),
+                pendingRequest: .apply(GuardConfiguration()), edit: edit
+            ),
+            SettingsScene(name: "protected-apps", status: status(.observe, protectedApps: someProtectedApps)),
+            SettingsScene(name: "protected-apps-missing", status: status(.observe, protectedApps: [
+                ProtectedApp(path: "/System/Applications/Calculator.app"),
+                ProtectedApp(path: "/Applications/Notes+.app"),
+                // Only a symbolic link is there.
+                ProtectedApp(path: "/Applications/Safari.app"),
+            ])),
+            SettingsScene(name: "protected-apps-many", status: status(.observe, protectedApps: manyProtectedApps)),
         ]
     }
 
+    /// Apps that every Mac has.
+    private static let someProtectedApps = [
+        ProtectedApp(path: "/System/Applications/Calculator.app"),
+        ProtectedApp(path: "/System/Applications/Utilities/Terminal.app", scope: .allProcesses),
+    ]
+    /// More than the list has room for, in the order in which it shows them.
+    private static let manyProtectedApps = [
+        "Calculator", "Calendar", "Chess", "Dictionary", "Mail", "Notes", "Preview", "TextEdit",
+    ].map { ProtectedApp(path: FilePath("/System/Applications/\($0).app")) }
+
     private static func status(
-        _ mode: GuardConfiguration.SignalMode, programLimit: Int = 5, pausedUntil: Date? = nil,
-        nextKillAllowedUntil: Date? = nil, problem: String? = nil
+        _ mode: GuardConfiguration.SignalMode, programLimit: Int = 5, protectedApps: [ProtectedApp] = [],
+        pausedUntil: Date? = nil, nextKillAllowedUntil: Date? = nil, problem: String? = nil
     ) -> GuardStatus {
         var configuration = GuardConfiguration()
         configuration.signalMode = mode
         configuration.policy.programLimit = programLimit
+        configuration.policy.protectedApps = protectedApps
         return GuardStatus(
             build: "2026.1224.2105", startDate: now - 7200, configuration: configuration, configurationProblem: problem,
             pausedUntil: pausedUntil, nextKillAllowedUntil: nextKillAllowedUntil
@@ -298,6 +311,24 @@ struct InterfaceRenderer {
             guardModel: models.guardModel, setupModel: setupModel, eventListModel: models.eventListModel,
             windowModel: models.windowModel, requestPresenter: RequestPresenter(guardModel: models.guardModel)
         ) { _ in }
+    }
+
+    private static func makeSettingsWindowController(
+        for scene: SettingsScene
+    ) -> (controller: SettingsWindowController, settingsModel: SettingsModel) {
+        let models = Models()
+        models.guardModel.show(scene.status)
+        let version = ExtensionVersion("2026.1224.2105")
+        var activation = ExtensionActivation(bundledVersion: version)
+        activation.activationHasFinished(needsRestart: false)
+        let settingsModel = SettingsModel(guardModel: models.guardModel) { [activation] in activation }
+        settingsModel.loginItem = scene.loginItem
+        scene.edit(settingsModel)
+        models.guardModel.show(scene.laterStatus ?? scene.status, pendingRequest: scene.pendingRequest)
+        let controller = SettingsWindowController(settingsModel: settingsModel, actions: SettingsViewController.Actions(
+            showSetup: {}, showFile: {}, setOpensAtLogin: { _ in }, openLoginItemSettings: {}, removeExtension: {}
+        ))
+        return (controller, settingsModel)
     }
 
     private static func picture(of window: NSWindow?, appearance: NSAppearance.Name) throws -> Data {
@@ -498,6 +529,61 @@ struct InterfaceRenderer {
             guard pictures[0] == pictures[1] else {
                 throw RenderingError(errorDescription: "The events show through the bar under the list.")
             }
+        }
+    }
+
+    // MARK: - Protected apps
+
+    /// Makes sure that a long list of protected apps scrolls instead of making the
+    /// window higher, and that editing it does not lose the user's place.
+    private func checkProtectedApps() throws {
+        let heights = try [[], Self.manyProtectedApps].map { apps in
+            let scene = SettingsScene(name: "", status: Self.status(.observe, protectedApps: apps))
+            let controller = Self.makeSettingsWindowController(for: scene).controller
+            guard let window = controller.window else {
+                throw RenderingError(errorDescription: "There is no settings window.")
+            }
+            window.layoutIfNeeded()
+            return window.frame.height
+        }
+        guard heights[0] == heights[1] else {
+            throw RenderingError(errorDescription: """
+            The settings window is \(heights[0]) points high without protected apps and \(heights[1]) with many.
+            """)
+        }
+
+        let scene = SettingsScene(name: "", status: Self.status(.observe, protectedApps: Self.manyProtectedApps))
+        let (controller, settingsModel) = Self.makeSettingsWindowController(for: scene)
+        // Drawing makes the rows.
+        _ = try Self.picture(of: controller.window, appearance: .aqua)
+        guard let settingsViewController = controller.contentViewController as? SettingsViewController else {
+            throw RenderingError(errorDescription: "There is no list of protected apps.")
+        }
+        let listViewController = settingsViewController.protectedAppsViewController
+        let tableView = listViewController.tableView
+        let apps = settingsModel.protectedApps
+        guard let scrollView = tableView.enclosingScrollView, tableView.numberOfRows == apps.count,
+              tableView.frame.height > scrollView.contentView.bounds.height else {
+            throw RenderingError(errorDescription: "The list of protected apps does not scroll.")
+        }
+
+        tableView.selectRowIndexes([1], byExtendingSelection: false)
+        let cellView = tableView.view(atColumn: 0, row: 1, makeIfNecessary: false)
+        settingsModel.setScope(.allProcesses, of: apps[1])
+        listViewController.refresh()
+        guard cellView != nil, tableView.view(atColumn: 0, row: 1, makeIfNecessary: false) === cellView,
+              tableView.selectedRowIndexes == [1] else {
+            throw RenderingError(errorDescription: "Choosing other processes of an app has made its row anew.")
+        }
+        settingsModel.removeProtectedApps([apps[1]])
+        listViewController.refresh()
+        guard tableView.numberOfRows == apps.count - 1, tableView.selectedRowIndexes == [1] else {
+            throw RenderingError(errorDescription: "The app after the one that was removed is not selected.")
+        }
+        settingsModel.removeProtectedApps([apps[0]])
+        listViewController.refresh()
+        guard tableView.selectedRowIndexes == [0] else {
+            throw RenderingError(errorDescription: "Another app is selected after one above it was removed.")
         }
     }
 

@@ -65,6 +65,7 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 | 5 种以上程序 | 一个 `.app` 里的所有进程算一种；其他按可执行文件算。同一种杀多少个都行 |
 | 2 个以上 agent 会话 | `claude`、`codex`、`agy`；同一个 herdr 窗格里的算一个会话 |
 | `herdr server` | 一个就拦，它一死所有窗格都没了 |
+| 受保护的 App | 一个就拦，见[保护指定的 App](#保护指定的-app) |
 
 不算进去的：同一个终端窗格里启动的东西，别的窗格算；没有权限结束的；系统服务和活动监视器发的信号。打开信号层后实测注销和重启各一次，没有拦任何东西。
 
@@ -80,7 +81,7 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 
 ## 设置
 
-菜单里选 `Settings…`。上半部分是守卫的设置，改完点 `Apply…` 并输密码才生效，`Revert` 放弃修改：
+菜单里选 `Settings…`。上半部分是守卫的设置，包括[受保护的 App](#保护指定的-app)，改完点 `Apply…` 并输密码才生效，`Revert` 放弃修改：
 
 | 设置 | 意思 | 默认 |
 |---|---|---|
@@ -97,6 +98,34 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 - `Remove Extension…`：移除扩展，要输密码。之后什么都不拦、也不记录，设置和日志还在；要装回来，在窗口的引导里点 `Install`。
 
 **信号层先观察再打开。** 用几天后看窗口里 `Recorded` 的记录：没有，或者都是该拦的，就把 `Other signals` 改成 `Stop`；里面有正常操作就先别打开，看是谁发的，再改上面的数字。打开之后，信号层在拦住之前会先放过几个，最多 4 种程序；`pkill`、`killall` 则一个都不会死。
+
+## 保护指定的 App
+
+在设置窗口的 `Protected Apps` 里列出不许误杀的 App。哪怕只杀它一个，用 `pkill`、`killall` 还是 `kill`，都会拦下并通知，和 `Other signals` 选什么无关。名单默认是空的。
+
+1. 点 `Add…` 选 App，可以一次选几个；也可以从访达直接拖进列表。
+2. 在右边选保护范围。
+3. 点 `Apply…` 并输密码。输之前名单只是改了样子，还没有生效。
+
+要去掉就选中它，按 `Remove` 或 Delete 键，同样要 `Apply…` 和密码。等密码期间名单不能改。
+
+| 范围 | 护住什么 | 什么时候选 |
+|---|---|---|
+| `Main process`（默认） | 只护 App 自己那个进程，它在，App 就还开着 | 大多数 App。它启动的其他进程照样能清理 |
+| `All processes` | App 包里的所有程序 | 辅助进程死了也会丢东西的 App |
+
+拿 Xcode 来说：编译工具也在 `Xcode.app` 里。选 `Main process`，Xcode 不会被误杀，卡住的编译还能用 `killall` 清掉；选 `All processes`，清理编译也会被拦。装在 App 包外面的程序，两种都不管。
+
+**你自己退出不受影响**：Command-Q、程序坞、「强制退出」窗口、活动监视器都照常。真要用命令结束它，先[放行一次或暂停](#确实要杀一大片)。
+
+守卫按位置认 App，不按名字：同一个 App 的另一份拷贝、正在调试的那份，都不受保护。列表里的 App 下面出现一行小字，说明它现在没有受到保护：
+
+| 小字 | 怎么办 |
+|---|---|
+| `Not at … any more` | App 被移走或删掉了，图标变成问号。放回原处就自动恢复；换了地方就移除它，再添加一次 |
+| `Not protected, because … is not its real path. Add it again.` | 路径写成了符号链接，例如直接在配置文件里写 `/Applications/Safari.app`。用 `Add…` 再选一次这个 App，会换成真实位置 |
+
+小字太长会截断，鼠标停在上面能看到全文；停在这一行的其他地方能看到 App 的完整路径。
 
 ## 界面坏了时用命令行
 
@@ -121,10 +150,16 @@ sudo mass-kill-guard enforce       # 其他信号也拦；observe 改回只记�
     "agentSessionLimit": 2,
     "windowSeconds": 1,
     "agentProgramNames": ["claude", "codex", "agy"],
-    "protectedCommands": [["herdr", "server"]]
+    "protectedCommands": [["herdr", "server"]],
+    "protectedApps": [
+      { "path": "/Applications/Xcode.app" },
+      { "path": "/Applications/Google Chrome.app", "scope": "allProcesses" }
+    ]
   }
 }
 ```
+
+`protectedApps` 默认是空的，上面两项只是例子。`path` 要写完整的真实路径，不能是符号链接；`scope` 是 `mainProcess` 或 `allProcesses`，不写就是前者。路径不是以 `/` 开头、不以 `.app` 结尾，或者同一个 App 写了两次，整个文件都算写错。
 
 ## 卸载
 
@@ -136,6 +171,8 @@ sudo mass-kill-guard enforce       # 其他信号也拦；observe 改回只记�
 
 ## 它拦不住什么
 
-- 只杀错一个进程。
+- 只杀错一个进程，而它不在 `Protected Apps` 或 `Never end` 里。怕误杀哪个 App，就把它加进名单。
+- 正常退出受保护的 App，例如 `osascript -e 'quit app "Xcode"'`：没有信号可拦，App 会先提示保存。
+- 用 `launchctl` 停掉的，例如 `launchctl kill`、`launchctl bootout`：信号由系统的 `launchd` 发，看不出是谁要求的。
 - 故意绕过的：每隔一秒多杀一个，或者分散到许多不相干的来源。
 - 扩展没在运行、卡住或算不出来的时候，一律放行。算不出来的会记进系统日志：`/usr/bin/log show --last 1d --predicate 'subsystem == "local.mass-kill-guard"'`。
