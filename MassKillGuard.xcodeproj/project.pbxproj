@@ -38,9 +38,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		D5A000000000000000000005 /* MassKillGuardPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = MassKillGuardPackage; sourceTree = "<group>"; };
 		D5A000000000000000000011 /* MassKillGuard.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MassKillGuard.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5A000000000000000000012 /* com.JH.MassKillGuard.Extension.systemextension */ = {isa = PBXFileReference; explicitFileType = "wrapper.system-extension"; includeInIndex = 0; path = com.JH.MassKillGuard.Extension.systemextension; sourceTree = BUILT_PRODUCTS_DIR; };
-		D5A000000000000000000005 /* MassKillGuardPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = MassKillGuardPackage; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -246,9 +246,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = D5Q73692VW;
 				ENABLE_APP_SANDBOX = NO;
 				EXCLUDED_SOURCE_FILE_NAMES = com.JH.MassKillGuard.Extension.systemextension;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -263,6 +264,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.JH.MassKillGuard.debug;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 			};
 			name = Debug;
@@ -271,9 +273,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_ENTITLEMENTS = MassKillGuard/MassKillGuard.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = D5Q73692VW;
 				ENABLE_APP_SANDBOX = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = MassKillGuard;
@@ -287,6 +292,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.JH.MassKillGuard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 			};
 			name = Release;
@@ -294,8 +300,11 @@
 		D5A000000000000000000042 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_ENTITLEMENTS = MassKillGuardExtension/MassKillGuardExtension.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = D5Q73692VW;
 				ENABLE_APP_SANDBOX = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MassKillGuardExtension/Info.plist;
@@ -308,6 +317,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.JH.MassKillGuard.Extension;
 				PRODUCT_MODULE_NAME = MassKillGuardExtension;
 				PRODUCT_NAME = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SKIP_INSTALL = YES;
 			};
 			name = Debug;
@@ -315,8 +325,12 @@
 		D5A000000000000000000043 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_ENTITLEMENTS = MassKillGuardExtension/MassKillGuardExtension.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = D5Q73692VW;
 				ENABLE_APP_SANDBOX = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MassKillGuardExtension/Info.plist;
@@ -329,6 +343,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.JH.MassKillGuard.Extension;
 				PRODUCT_MODULE_NAME = MassKillGuardExtension;
 				PRODUCT_NAME = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SKIP_INSTALL = YES;
 			};
 			name = Release;

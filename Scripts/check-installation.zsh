@@ -470,7 +470,8 @@ if $uninstalls; then
     exit $result
 fi
 
-$repositoryDirectory/install.sh --build-only $payload/first --scratch-path $scratchPath --derived-data-path $derivedDataPath \
+# No virtual machine is registered with the team, and a signature would not survive the change below.
+$repositoryDirectory/install.sh --build-only $payload/first --ad-hoc --scratch-path $scratchPath --derived-data-path $derivedDataPath \
     > $staging/build.log 2>&1 || { tail -30 $staging/build.log; exit 1; }
 queue=()
 (( $+commands[queued-build] )) && queue=(queued-build nice)

@@ -497,7 +497,8 @@ cp ${0:A} $staging/payload/
 
 prepare="sudo rm -rf $remoteDirectory && mkdir $remoteDirectory && tar -xf - -C $remoteDirectory"
 if $updates; then
-    $repositoryDirectory/install.sh --build-only $staging/payload/products $buildOptions > $staging/build.log 2>&1 \
+    # No virtual machine is registered with the team.
+    $repositoryDirectory/install.sh --build-only $staging/payload/products --ad-hoc $buildOptions > $staging/build.log 2>&1 \
         || { tail -30 $staging/build.log; exit 1; }
     cp $repositoryDirectory/install.sh $staging/payload/
     tar -C $staging/payload -cf - . \

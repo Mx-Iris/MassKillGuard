@@ -6,6 +6,7 @@
 #   ./install.sh --build-only <path>   Only build, and put what is needed to install into a directory.
 #   ./install.sh --products <path>     Install what --build-only has made, maybe on another Mac.
 #
+#   --ad-hoc                           Build without a certificate. See below.
 #   --scratch-path <path>              Where SwiftPM builds the command line.
 #   --derived-data-path <path>         Where Xcode builds the app.
 #
@@ -19,8 +20,17 @@
 #   Exit status of --uninstall: 0 when nothing is left, 3 when the Mac has to be restarted first and
 #   nothing was removed yet, and 1 when something else has gone wrong.
 #
-# Everything is signed ad hoc with restricted entitlements, which only works while System Integrity
-# Protection is turned off.
+# Xcode signs what it builds with the development certificate of the team in the project. That runs on
+# the Macs that are registered with the team, until the certificate or the provisioning profile
+# expires, which takes a year at most. So it has to be built and installed again before. Building needs
+# the certificate, installing does not.
+#
+# With --ad-hoc nobody signs it when it is built, and it is signed ad hoc where it is installed. That
+# never expires and needs no certificate, but only works while System Integrity Protection is off.
+#
+# macOS knows an extension by its team. Going from one kind of signature to the other therefore takes
+# the password on the screen, to remove the old extension, and the new one has to be allowed again.
+# The settings and the log stay.
 #
 # The version is the time of the build in UTC, to the minute. macOS only replaces an extension by
 # one with another version, so two different builds of the same minute cannot replace each other. This
@@ -44,11 +54,12 @@ data=(/var/db/mass-kill-guard "/Library/Application Support/MassKillGuard" /Libr
 # How many seconds the user has to allow the extension.
 approvalTime=600
 
-products= buildDirectory= uninstalls=false
+products= buildDirectory= uninstalls=false signsAdHoc=false
 scratchPath=$package/.build derivedDataPath=$directory/.build/DerivedData
 while (( $# )); do
     case $1 in
         --uninstall) uninstalls=true; shift ;;
+        --ad-hoc) signsAdHoc=true; shift ;;
         --build-only) buildDirectory=${2:?--build-only needs a path}; shift 2 ;;
         --products) products=${2:?--products needs a path}; shift 2 ;;
         --scratch-path) scratchPath=${2:?--scratch-path needs a path}; shift 2 ;;
@@ -73,6 +84,11 @@ codeHashOf() { # <bundle>
     codesign --display --verbose=4 $1 2>&1 | sed -n 's/^CDHash=//p' || true
 }
 
+# Nothing when it is signed ad hoc or not at all.
+teamOf() { # <bundle>
+    codesign --display --verbose=2 $1 2>&1 | sed -n 's/^TeamIdentifier=//p' | grep -vxF 'not set' || true
+}
+
 # One line for each copy of the extension that the system knows:
 #   *  *  -  com.JH.MassKillGuard.Extension (1.0/2026.1224.2105)  MassKillGuard  [activated enabled]
 extensionList() {
@@ -82,6 +98,12 @@ extensionList() {
 # Also one that waits for the user or is turned off.
 installedVersion() {
     extensionList | sed -nE 's|.*\([^/)]*/([^)]*)\).*\[activated [^]]*\].*|\1|p' | sort -V | tail -1
+}
+
+# Whether it comes from another team, or from none and this one has a team. The system shows a hyphen
+# for an extension without a team.
+otherExtensionIsInstalled() { # <team>
+    extensionList | awk -F '\t' '/\[activated / { print $3 }' | grep -qvxF -- ${1:--}
 }
 
 # Also one that waits for the user or is turned off. One that only waits for the next restart to be
@@ -181,8 +203,19 @@ currentVersion() {
     print $parts[1].$((10#$parts[2])).$((10#$parts[3]))
 }
 
+# With the same certificate as the app. It has no entitlements: those of the extension need a
+# provisioning profile, which a single file cannot contain, and macOS would end it right away.
+signCommandLine() { # <program> <app>
+    local certificates=$(mktemp -d)
+    codesign --display --extract-certificates=$certificates/certificate $2 2> /dev/null
+    # By its hash, because there can be several with the same name.
+    codesign --force --sign $(shasum $certificates/certificate0 | cut -d ' ' -f 1) --identifier $label $1
+    rm -r $certificates
+}
+
 build() { # <directory for the products>
-    local queue=() built
+    local queue=() built signing=(-allowProvisioningUpdates)
+    if $signsAdHoc; then signing=(CODE_SIGNING_ALLOWED=NO); fi
     # `queued-build` serializes builds on the machines that have it.
     (( $+commands[queued-build] )) && queue=(queued-build nice)
     if [[ $(currentVersion) == $(versionOf $application) ]]; then
@@ -191,7 +224,8 @@ build() { # <directory for the products>
     fi
     $queue xcodebuild -project $directory/MassKillGuard.xcodeproj -scheme MassKillGuard -configuration Release \
         -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath $derivedDataPath -skipMacroValidation -quiet \
-        CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES CURRENT_PROJECT_VERSION=$(currentVersion) build
+        $signing ONLY_ACTIVE_ARCH=YES CURRENT_PROJECT_VERSION=$(currentVersion) build \
+        || fail "The app could not be built. Without the certificate of the team, use --ad-hoc."
     $queue swift build --package-path $package --scratch-path $scratchPath --configuration release --product mass-kill-guard
     built=$(swift build --package-path $package --scratch-path $scratchPath --configuration release --show-bin-path)
     mkdir -p $1
@@ -199,6 +233,7 @@ build() { # <directory for the products>
     ditto $derivedDataPath/Build/Products/Release/MassKillGuard.app $1/MassKillGuard.app
     cp $built/mass-kill-guard $directory/MassKillGuard/MassKillGuard.entitlements \
         $directory/MassKillGuardExtension/MassKillGuardExtension.entitlements $1/
+    if ! $signsAdHoc; then signCommandLine $1/mass-kill-guard $1/MassKillGuard.app; fi
 }
 
 if [[ -n $buildDirectory ]]; then
@@ -207,31 +242,32 @@ if [[ -n $buildDirectory ]]; then
     exit 0
 fi
 
-# MARK: - Uninstalling
+# MARK: - Removing the extension
 
-# Has macOS ask for the password and let go of the extension. Only returns when that is done.
-removeExtension() {
+# Has macOS ask for the password and let go of the extension. Only returns when that is done and the
+# app has ended.
+removeExtension() { # <what to run after a restart>
     local exitStatus=0
-    # Without the app nobody can remove the extension any more, not even root, and it would go on.
-    if [[ ! -e $application ]]; then
-        print -u2 "The app is gone but its extension is still there, and only the app can have it removed. So nothing was"
-        print -u2 "removed. Run ./install.sh to put the app back, and then ./install.sh --uninstall once more."
-        print -u2 "To only turn the extension off, open System Settings > General > Login Items & Extensions >"
-        print -u2 "Endpoint Security Extensions."
-        exit 1
-    fi
-    print "This removes MassKillGuard with its settings and its log. Enter the password of an administrator on the"
-    print "screen of this Mac, where macOS asks for it now. Cancel there to keep everything."
     # It says itself what has happened. An app that runs already goes on meanwhile.
     asScreenUser $application/Contents/MacOS/MassKillGuard --deactivate || exitStatus=$?
     case $exitStatus in
         0) ;;
         3)
-            print -u2 "Nothing else was removed yet. Restart this Mac, and then run ./install.sh --uninstall once more."
+            print -u2 "Nothing else was removed yet. Restart this Mac, and then run $1 once more."
             exit 3 ;;
         *) fail "So nothing was removed." ;;
     esac
+    waitForExtensionToEnd
 }
+
+waitForExtensionToEnd() {
+    quitApplication
+    # Not before the app has ended, which could have asked for the extension again at the last moment.
+    for attempt in {1..150}; do extensionIsInstalled || return 0; sleep 0.2; done
+    fail "macOS says that the extension is removed, but it is still there. So nothing else was removed. Try again."
+}
+
+# MARK: - Uninstalling
 
 if $uninstalls; then
     # Without an answer it would look as if there was no extension.
@@ -243,12 +279,22 @@ if $uninstalls; then
         print -u2 "extension, and the login item belongs to whoever is logged in. So nothing was removed. Log in first."
         exit 1
     fi
-    if extensionIsInstalled; then removeExtension; fi
-    quitApplication
-    # Not before the app has ended, which could have asked for the extension again at the last moment.
-    for attempt in {1..150}; do extensionIsInstalled || break; sleep 0.2; done
     if extensionIsInstalled; then
-        fail "macOS says that the extension is removed, but it is still there. So nothing else was removed. Try again."
+        # Without the app nobody can remove the extension any more, not even root, and it would go on.
+        if [[ ! -e $application ]]; then
+            print -u2 "The app is gone but its extension is still there, and only the app can have it removed. So nothing was"
+            print -u2 "removed. Run ./install.sh to put the app back, and then ./install.sh --uninstall once more."
+            print -u2 "To only turn the extension off, open System Settings > General > Login Items & Extensions >"
+            print -u2 "Endpoint Security Extensions."
+            exit 1
+        fi
+        # So that the password for this comes first, and is not taken for the one on the screen.
+        sudo true
+        print "This removes MassKillGuard with its settings and its log. Enter the password of an administrator on the"
+        print "screen of this Mac, where macOS asks for it now. Cancel there to keep everything."
+        removeExtension "./install.sh --uninstall"
+    else
+        waitForExtensionToEnd
     fi
 
     # From here on nothing guards this Mac, and everything that follows can be done again.
@@ -276,7 +322,6 @@ fi
 
 # MARK: - Installing
 
-[[ $(csrutil status) == *disabled* ]] || fail "System Integrity Protection is on, so macOS would not run this program."
 if [[ -d ${program:h} ]] && ! isSafe ${program:h}; then
     fail "others can write to ${program:h}, so the program would not be safe there"
 fi
@@ -303,14 +348,55 @@ for needed in MassKillGuard.app/$extensionWithinApplication mass-kill-guard Mass
     [[ -e $products/$needed ]] || fail "$products has no $needed"
 done
 
-# From the inside out, because each signature covers what is within.
 ditto $products/MassKillGuard.app $staging/MassKillGuard.app
 cp $products/mass-kill-guard $staging/mass-kill-guard
-for library in $staging/MassKillGuard.app/Contents/Frameworks/*(N); do codesign --force --sign - $library; done
-codesign --force --sign - --entitlements $products/MassKillGuardExtension.entitlements \
-    $staging/MassKillGuard.app/$extensionWithinApplication
-codesign --force --sign - --entitlements $products/MassKillGuard.entitlements $staging/MassKillGuard.app
-codesign --force --sign - --identifier $label --entitlements $products/MassKillGuardExtension.entitlements $staging/mass-kill-guard
+team=$(teamOf $staging/MassKillGuard.app)
+
+# The first day on which macOS may not start it any more. Nothing for an ad hoc signature.
+expiration=
+expiresOn() { # <date>
+    if [[ -z $expiration || $1 < $expiration ]]; then expiration=$1; fi
+}
+
+checkCertificate() { # <bundle>
+    local date
+    codesign --display --extract-certificates=$staging/certificate $1 2> /dev/null
+    date=$(openssl x509 -inform DER -in $staging/certificate0 -noout -enddate)
+    expiresOn $(LC_ALL=C date -u -j -f '%b %e %T %Y %Z' ${date#*=} +%Y-%m-%dT%H:%M:%SZ)
+}
+
+# macOS ends a program without a profile that allows its entitlements on this Mac as soon as it starts,
+# and says nothing about it. Finding out later would leave this Mac without a guard.
+checkProfile() { # <bundle>
+    local profile=$staging/profile.plist device date
+    security cms -D -i $1/Contents/embedded.provisionprofile > $profile 2> /dev/null \
+        || fail "${1:t} has no provisioning profile, so macOS would not run it. Nothing was changed."
+    if [[ $(plutil -extract ProvisionsAllDevices raw $profile 2> /dev/null) != true ]]; then
+        device=$(system_profiler SPHardwareDataType | sed -n 's/^ *Provisioning UDID: //p')
+        [[ -n $device ]] && plutil -extract ProvisionedDevices json -o - $profile | grep -qF "\"$device\"" \
+            || fail "This Mac ($device) is not in the provisioning profile of ${1:t}, so macOS would not run it. Nothing was changed.
+Register it with the team $team and build again, or build with --ad-hoc."
+    fi
+    date=$(plutil -extract ExpirationDate raw $profile)
+    [[ $date > $(date -u +%Y-%m-%dT%H:%M:%SZ) ]] \
+        || fail "The provisioning profile of ${1:t} has expired on ${date%T*}, so macOS would not run it. Build again. Nothing was changed."
+    expiresOn $date
+}
+
+if [[ -n $team ]]; then
+    checkCertificate $staging/MassKillGuard.app
+    checkProfile $staging/MassKillGuard.app
+    checkProfile $staging/MassKillGuard.app/$extensionWithinApplication
+else
+    [[ $(csrutil status) == *disabled* ]] \
+        || fail "System Integrity Protection is on, so macOS would not run what is signed ad hoc. Build it with a certificate."
+    # From the inside out, because each signature covers what is within.
+    for library in $staging/MassKillGuard.app/Contents/Frameworks/*(N); do codesign --force --sign - $library; done
+    codesign --force --sign - --entitlements $products/MassKillGuardExtension.entitlements \
+        $staging/MassKillGuard.app/$extensionWithinApplication
+    codesign --force --sign - --entitlements $products/MassKillGuard.entitlements $staging/MassKillGuard.app
+    codesign --force --sign - --identifier $label $staging/mass-kill-guard
+fi
 codesign --verify --strict --deep $staging/MassKillGuard.app
 
 version=$(versionOf $staging/MassKillGuard.app)
@@ -331,6 +417,18 @@ done
 
 # Building can take long enough to log out.
 requireScreenUser
+# Without an answer it would look as if there was no other extension.
+systemextensionsctl list > /dev/null 2>&1 || fail "macOS does not say which extensions it has, so nothing was changed. Try again."
+if otherExtensionIsInstalled $team; then
+    [[ -e $application ]] || fail "The app is gone but its extension is still there, with another signature than this one. Only an app with
+the same signature can have it removed. Install one like that first, for instance one built with --ad-hoc. Nothing was changed."
+    # So that the password for this comes first, and is not taken for the one on the screen.
+    sudo true
+    print "The extension that is installed has another signature, so to macOS the new one is a different extension, and"
+    print "the old one has to go first. Enter the password of an administrator on the screen of this Mac, where macOS"
+    print "asks for it now. The settings and the log stay. Cancel there to keep everything the way it is."
+    removeExtension "this"
+fi
 # Whoever can write to a program that root runs is root, so all of this belongs to root.
 for needed in ${program:h} ${link:h}; do
     # Leaves a directory that exists the way it is.
@@ -391,6 +489,10 @@ done
 for attempt in {1..150}; do
     if $program status > /dev/null 2>&1 && extensionRuns; then
         print "MassKillGuard $version is installed"
+        if [[ -n $expiration ]]; then
+            print "Signed by the team $team. Build and install it again before ${expiration%T*}: after that macOS may not"
+            print "start it any more, and then nothing guards this Mac."
+        fi
         $program status
         exit 0
     fi
