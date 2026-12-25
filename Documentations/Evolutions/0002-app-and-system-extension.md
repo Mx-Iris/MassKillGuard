@@ -1,12 +1,12 @@
-# Draft - 图形界面与系统扩展
+# 0002 - 图形界面与系统扩展
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: Mx-Iris
 - **创建日期**: 2026-12-24
 - **最后更新**: 2026-12-25
 - **所属愿景**: 无
 - **关联提案**: [0001](0001-mass-kill-guard-initial-design.md)（初始设计：命令行加后台服务），本提案换掉它的安装形态，拦截规则不变
-- **实现分支 / PR**: `feature/app-and-system-extension`
+- **实现分支 / PR**: `feature/app-and-system-extension`，已快进合进 `main`
 - **配套文档**: [使用指南](../Guides/UsingMassKillGuard.md)、[实现说明](../Internal/MassKillGuardImplementation.md)
 - **网页版**: 同目录同名的 `.html`
 
@@ -467,7 +467,7 @@ C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖�
    - 行为：拦下时由 app 发一条，`osascript` 不再发；app 没开时由 `osascript` 发；同一来源 10 秒内一条；「Show」打开那一次的详情；「Allow Next Time…」弹出密码框
    - 验收：系统日志里通知来自 `com.JH.MassKillGuard`，退出 app 再拦一次来自「脚本编辑器」；要你看：两个按钮
    - 证据：`87d4e49` 上，用户允许通知之后，与步骤 7 同一次运行，包括 `the app notifies the user, and the extension does not do it again`、`"Show" in a notification starts the app and opens the window with that event`、`and then the extension notifies the user`（app 退出后）
-9. **卸载与文档**（安装部分已验证，等用户输密码卸载） —— `install.sh --uninstall`、删 `local.mass-kill-guard.plist`、README、使用指南、实现说明
+9. **卸载与文档**（安装部分已验证，卸载列进后续项） —— `install.sh --uninstall`、删 `local.mass-kill-guard.plist`、README、使用指南、实现说明
    - 依赖：步骤 4、7
    - 行为：卸载先弹密码框，停用后什么都不留；取消密码框时什么都没删
    - 验收：26.6.2 上卸载 → `systemextensionsctl list` 没有启用中的扩展，`check-installation.zsh vm@… --uninstall` 退出码 0，包括 `no extension is active any more`、`nothing of it runs`、`no file is left`（要你输一次密码）
@@ -476,7 +476,7 @@ C1. **检查点：扩展和第一版拦得一样**（已验证） —— 依赖�
 
 C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
    - 验收：要你看：在 27.2 虚拟机里从 `install.sh` 开始，照引导装好，拦一次、从通知放行一次、暂停再恢复、改一次设置
-   - 证据：
+   - 证据：还没做，列进后续项
 
 ## 实测结果
 
@@ -503,6 +503,8 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 
 ## 后续项
 
+- **卸载还没真的跑过**：macOS 要人在屏幕上输管理员密码。做法：26.6.2 虚拟机里跑 `check-installation.zsh vm@… --uninstall`，设置与日志会一起删掉。
+- **在 27.2 上从零装一遍**（检查点 C2）：27.2 虚拟机里只试过第一版。
 - **正式签名**：向 Apple 申请 Endpoint Security 权限，批了再换签名、公证，不关 SIP 的机器也能装。要不要申请由用户决定。
 - **告诉 agent 为什么被拦**：从 0001 沿用，agent 只看得到 `Killed: 9`。
 
@@ -546,3 +548,4 @@ C2. **检查点：从零装到日常使用** —— 依赖：步骤 5–9
 | 2026-12-25 | 本机进程不停地问状态又不收答复，不防 | 属于故意破坏，不在防护范围内；最坏是扩展被系统结束，几秒后自己起来 |
 | 2026-12-25 | 实现完成，待用户看过后收尾 | 能自动检查的都通过；剩下的要用户在虚拟机屏幕上输密码 |
 | 2026-12-25 | 列表底部的「允许通知」自带不透明的底，做成一张卡片 | 用户试用时发现记录的字从它下面透出来；macOS 26 只给顶部的附件铺底，不能靠系统 |
+| 2026-12-25 | Implemented | 用户在 26.6.2 虚拟机里试过，没有问题；与 0003 一起落地。卸载与 27.2 从零安装还没做，列进后续项。配套文档为使用指南、实现说明、已裁决的审查发现；没有需要登记的新术语 |

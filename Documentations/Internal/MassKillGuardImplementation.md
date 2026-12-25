@@ -1,6 +1,6 @@
 # MassKillGuard：实现说明
 
-> 配套提案：[初始设计](../Evolutions/0001-mass-kill-guard-initial-design.md)（拦截规则）、[图形界面与系统扩展](../Evolutions/draft-app-and-system-extension.md)（现在的安装形态）与 [保护指定的 App](../Evolutions/draft-protected-apps.md)。
+> 配套提案：[初始设计](../Evolutions/0001-mass-kill-guard-initial-design.md)（拦截规则）、[图形界面与系统扩展](../Evolutions/0002-app-and-system-extension.md)（现在的安装形态）与 [保护指定的 App](../Evolutions/0003-protected-apps.md)。
 > 面向维护者，记下从代码里看不出、改错了会出事的决定。
 
 ## 结构

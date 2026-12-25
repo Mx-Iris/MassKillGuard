@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 保护指定的 App</title>
+<title>0003 - 保护指定的 App</title>
 <style id="proposal-page-style">
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
@@ -177,14 +177,14 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 保护指定的 App</h1>
+  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">0003</span></p>
+  <h1><span class="proposal-number">0003</span> 保护指定的 App</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-25</dd></div>
     <div><dt>项目类型</dt><dd>app</dd></div>
-    <div><dt>关联提案</dt><dd>排在《图形界面与系统扩展》之后</dd></div>
-    <div><dt>原文</dt><dd><code>draft-protected-apps.md</code></dd></div>
+    <div><dt>关联提案</dt><dd>0002（图形界面与系统扩展），排在它之后</dd></div>
+    <div><dt>原文</dt><dd><code>0003-protected-apps.md</code></dd></div>
   </dl>
 </header>
 
@@ -660,7 +660,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <div class="callout callout-note">
     <p class="callout-title">检查点 C1：从窗口里保护一个 App，它就杀不掉了（依赖步骤 2、3、5）</p>
     <p>验收：要你看，在 26.6.2 虚拟机里：加上「计算器」、输密码 → 终端里 <code>kill</code>、<code>killall Calculator</code> 都失败，通知点名 Calculator；活动监视器、程序坞、「强制退出」窗口各能退出它一次；从名单移除并输密码后，<code>killall</code> 又能结束它。</p>
-    <p>证据：（实现时填）</p>
+    <p>证据：用户在 26.6.2 虚拟机里把「计算器」加进名单并输了密码；日志里 15:09 从终端运行的 <code>killall Calculator</code> 是 <code>stopped</code>，原因 <code>protectedProgram</code>，通知由 app 发出。用程序坞、「强制退出」窗口、活动监视器退出不会留下日志，这里没有记录。</p>
   </div>
 </section>
 
@@ -672,19 +672,19 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <li>真实检查：<code>protection:</code> 14 项全过；其余 38 项全过，2 项按设计跳过。重演事故的那条命令，一个程序都没有结束。</li>
     <li>界面检查 27 项全过：没有密码时不放行，扩展退出约 1 秒后自己回来，窗口 0.1 秒内出现。</li>
     <li>名单里有 0、300、1000 个 App 时，对 324 个进程的 <code>pkill -f .</code> 作一次判断分别要 0.01、0.02、0.02 秒。</li>
-    <li>没有验证：真的在两块屏幕之间拖设置窗口、从访达拖进来、「Add…」面板、Delete 键，见检查点 C1；macOS 27.2 上还没跑过。</li>
+    <li>没有自动验证：两块屏幕之间拖设置窗口，从访达拖进来，Delete 键；macOS 27.2 上还没跑过。</li>
   </ul>
 </section>
 
 <section id="follow-ups">
   <h2>后续项</h2>
-  <ul><li>从菜单栏直接保护一个正在运行的 App：先用一阵设置窗口里的名单，看有没有必要。</li></ul>
+  <ul><li><strong>两块屏幕之间拖设置窗口</strong>：虚拟机只有一块屏幕，只有单元测试；装到真机时看一眼高度会不会来回变。</li><li>从菜单栏直接保护一个正在运行的 App：先用一阵设置窗口里的名单，看有没有必要。</li></ul>
 </section>
 
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>17 条，最近一条：最低 Swift 版本提到 6.4</summary>
+    <summary>18 条，最近一条：Implemented</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -707,6 +707,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           <tr><td class="numeric">2026-12-25</td><td>主程序是脚本的写「可能护不住」</td><td>其中一部分会换成 App 里的程序，那之后护得住，一律写护不住就说过头了</td></tr>
           <tr><td class="numeric">2026-12-25</td><td>设置窗口按标题栏所在的屏幕定高</td><td>按窗口的大半在哪块屏幕算，会随高度变，在一高一低两块屏幕之间来回变高变矮</td></tr>
           <tr><td class="numeric">2026-12-25</td><td>最低 Swift 版本提到 6.4</td><td>用户定的，三个包一起提；随 Xcode 27</td></tr>
+          <tr><td class="numeric">2026-12-25</td><td>Implemented</td><td>用户在 26.6.2 虚拟机里试过后决定落地。使用指南、实现说明、已裁决的审查发现已随实现更新；没有需要登记的新术语</td></tr>
         </tbody>
       </table>
       </div>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 图形界面与系统扩展</title>
+<title>0002 - 图形界面与系统扩展</title>
 <style id="proposal-page-style">
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
@@ -177,13 +177,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 图形界面与系统扩展</h1>
+  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">0002</span></p>
+  <h1><span class="proposal-number">0002</span> 图形界面与系统扩展</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-25</dd></div>
     <div><dt>项目类型</dt><dd>app</dd></div>
-    <div><dt>原文</dt><dd><code>draft-app-and-system-extension.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0002-app-and-system-extension.md</code></dd></div>
   </dl>
 </header>
 
@@ -764,6 +764,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="follow-ups">
   <h2>后续项</h2>
   <ul>
+    <li><strong>卸载还没真的跑过</strong>：macOS 要人在屏幕上输管理员密码。做法：26.6.2 虚拟机里跑 <code>check-installation.zsh vm@… --uninstall</code>，设置与日志会一起删掉。</li>
+    <li><strong>在 27.2 上从零装一遍</strong>（检查点 C2）：27.2 虚拟机里只试过第一版。</li>
     <li><strong>正式签名</strong>：向 Apple 申请 Endpoint Security 权限，批了再换签名、公证，不关 SIP 的机器也能装。要不要申请由用户决定。</li>
     <li><strong>告诉 agent 为什么被拦</strong>：从 0001 沿用，agent 只看得到 <code>Killed: 9</code>。</li>
   </ul>
@@ -772,7 +774,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>36 条，最近一条：列表底部的「允许通知」自带不透明的底，做成一张卡片</summary>
+    <summary>37 条，最近一条：Implemented</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -814,6 +816,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-25</td><td>本机进程不停地问状态又不收答复，不防</td><td>属于故意破坏，不在防护范围内；最坏是扩展被系统结束，几秒后自己起来</td></tr>
         <tr><td class="numeric">2026-12-25</td><td>实现完成，待用户看过后收尾</td><td>能自动检查的都通过；剩下的要用户在虚拟机屏幕上输密码</td></tr>
         <tr><td class="numeric">2026-12-25</td><td>列表底部的「允许通知」自带不透明的底，做成一张卡片</td><td>用户试用时发现记录的字从它下面透出来；macOS 26 只给顶部的附件铺底，不能靠系统</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>Implemented</td><td>用户在 26.6.2 虚拟机里试过，没有问题；与 0003 一起落地。卸载与 27.2 从零安装还没做，列进后续项。配套文档为使用指南、实现说明、已裁决的审查发现；没有需要登记的新术语</td></tr>
       </tbody>
     </table>
     </div>
