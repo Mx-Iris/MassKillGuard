@@ -365,12 +365,34 @@ checkCertificate() { # <bundle>
     expiresOn $(LC_ALL=C date -u -j -f '%b %e %T %Y %Z' ${date#*=} +%Y-%m-%dT%H:%M:%SZ)
 }
 
-# macOS ends a program without a profile that allows its entitlements on this Mac as soon as it starts,
-# and says nothing about it. Finding out later would leave this Mac without a guard.
-checkProfile() { # <bundle>
-    local profile=$staging/profile.plist device date
+# What a certificate has signed needs a provisioning profile that allows its entitlements on this Mac.
+# Otherwise macOS ends it as soon as it starts, even while System Integrity Protection is off, and says
+# nothing about it. Finding out later would leave this Mac without a guard.
+profile=$staging/profile.plist
+readProfile() { # <bundle>
     security cms -D -i $1/Contents/embedded.provisionprofile > $profile 2> /dev/null \
         || fail "${1:t} has no provisioning profile, so macOS would not run it. Nothing was changed."
+}
+
+checkEntitlements() { # <bundle>
+    local claims=$staging/claims.plist entitlement entitlements
+    readProfile $1
+    codesign --display --entitlements - --xml $1 > $claims 2> /dev/null || true
+    # Those that begin like this are the ones that Apple has to allow.
+    entitlements=($(plutil -convert xml1 -o - $claims 2> /dev/null | sed -n 's|.*<key>\(com\.apple\.developer\.[^<]*\)</key>.*|\1|p'))
+    (( $#entitlements )) || fail "${1:t} was signed without its entitlements, so it would not work. Build again. Nothing was changed."
+    for entitlement in $entitlements; do
+        # The keys contain periods, which plutil takes for a path.
+        [[ $(/usr/libexec/PlistBuddy -c "Print :$entitlement" $claims) \
+            == $(/usr/libexec/PlistBuddy -c "Print :Entitlements:$entitlement" $profile 2> /dev/null) ]] \
+            || fail "The provisioning profile of ${1:t} does not allow $entitlement, so macOS would not run it. Nothing was changed.
+Turn it on for the identifier $(identifierOf $1) of the team $team and build again, or build with --ad-hoc."
+    done
+}
+
+checkProfile() { # <bundle>
+    local device date
+    readProfile $1
     if [[ $(plutil -extract ProvisionsAllDevices raw $profile 2> /dev/null) != true ]]; then
         device=$(system_profiler SPHardwareDataType | sed -n 's/^ *Provisioning UDID: //p')
         [[ -n $device ]] && plutil -extract ProvisionedDevices json -o - $profile | grep -qF "\"$device\"" \
@@ -385,6 +407,8 @@ Register it with the team $team and build again, or build with --ad-hoc."
 
 if [[ -n $team ]]; then
     checkCertificate $staging/MassKillGuard.app
+    checkEntitlements $staging/MassKillGuard.app
+    checkEntitlements $staging/MassKillGuard.app/$extensionWithinApplication
     checkProfile $staging/MassKillGuard.app
     checkProfile $staging/MassKillGuard.app/$extensionWithinApplication
 else
