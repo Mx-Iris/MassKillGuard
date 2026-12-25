@@ -15,6 +15,13 @@ private enum ExtensionProgram {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         do {
             let listener = NSXPCListener(machServiceName: GuardService.name)
+            if let requirement = CodeSignature.requirementForSameTeam {
+                listener.setConnectionCodeSigningRequirement(requirement)
+                #log(.default, "extension: only programs of the same team can connect")
+            } else {
+                // Without a team there is nothing to recognize the app by.
+                #log(.default, "extension: every program can connect")
+            }
             let engine = try GuardEngine(paths: GuardPaths(), listener: listener, build: build)
             #log(.default, "extension \(build, privacy: .public) is at work")
             withExtendedLifetime(engine) { dispatchMain() }

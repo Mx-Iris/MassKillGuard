@@ -39,9 +39,14 @@ private final class FakeService: NSObject, NSXPCListenerDelegate, GuardServicePr
 
 @Suite("Whether the extension is at work")
 struct InstalledExtensionTests {
-    private func answer(ofServiceThatAnswers answers: Bool, answerTime: TimeInterval) -> InstalledExtension.Answer {
+    private func answer(
+        ofServiceThatAnswers answers: Bool, onlyTo requirement: String? = nil, answerTime: TimeInterval
+    ) -> InstalledExtension.Answer {
         let service = FakeService(answers: answers)
         let listener = NSXPCListener.anonymous()
+        if let requirement {
+            listener.setConnectionCodeSigningRequirement(requirement)
+        }
         listener.delegate = service
         listener.resume()
         defer { listener.invalidate() }
@@ -60,6 +65,12 @@ struct InstalledExtensionTests {
         let start = ContinuousClock.now
         #expect(answer(ofServiceThatAnswers: false, answerTime: 0.3) == .isSilent)
         #expect(start.duration(to: .now) < .seconds(5))
+    }
+
+    @Test("one that talks to nobody else is there all the same, although it gives no answer")
+    func refuses() {
+        let requirement = CodeSignature.requirement(forTeam: "A1B2C3D4E5")
+        #expect(answer(ofServiceThatAnswers: true, onlyTo: requirement, answerTime: 10) == .isSilent)
     }
 
     @Test("a service that nobody has registered is missing, and that is clear at once")
