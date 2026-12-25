@@ -217,7 +217,7 @@ build() { # <directory for the products>
     local queue=() built signing=(-allowProvisioningUpdates)
     if $signsAdHoc; then signing=(CODE_SIGNING_ALLOWED=NO); fi
     # `queued-build` serializes builds on the machines that have it.
-    (( $+commands[queued-build] )) && queue=(queued-build nice)
+    (( $+commands[queued-build] )) && queue=(queued-build)
     if [[ $(currentVersion) == $(versionOf $application) ]]; then
         print "waiting for the next minute, because the version is the time"
         while [[ $(currentVersion) == $(versionOf $application) ]]; do sleep 1; done

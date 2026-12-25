@@ -474,7 +474,7 @@ fi
 $repositoryDirectory/install.sh --build-only $payload/first --ad-hoc --scratch-path $scratchPath --derived-data-path $derivedDataPath \
     > $staging/build.log 2>&1 || { tail -30 $staging/build.log; exit 1; }
 queue=()
-(( $+commands[queued-build] )) && queue=(queued-build nice)
+(( $+commands[queued-build] )) && queue=(queued-build)
 $queue swift build --package-path $packageDirectory --scratch-path $scratchPath --configuration release --product mass-kill-guard-checks \
     > $staging/build.log 2>&1 || { tail -30 $staging/build.log; exit 1; }
 cp $(swift build --package-path $packageDirectory --scratch-path $scratchPath --configuration release --show-bin-path)/mass-kill-guard-checks $payload/

@@ -70,7 +70,7 @@ stopIfExtensionIsInTheWay
 
 # `queued-build` serializes builds on the machines that have it.
 queue=()
-(( $+commands[queued-build] )) && queue=(queued-build nice)
+(( $+commands[queued-build] )) && queue=(queued-build)
 $queue swift build --package-path $packageDirectory --scratch-path $scratchPath --build-tests \
     > $staging/build.log 2>&1 || { tail -30 $staging/build.log; exit 1; }
 products=$(swift build --package-path $packageDirectory --scratch-path $scratchPath --show-bin-path)
