@@ -24,4 +24,12 @@ struct SystemServiceTests {
     func others(path: FilePath) {
         #expect(!SystemService.contains(path))
     }
+
+    @Test("Activity Monitor is told from everything else, also from its neighbours")
+    func activityMonitor() {
+        #expect(ActivityMonitor.contains("/System/Applications/Utilities/Activity Monitor.app/Contents/MacOS/Activity Monitor"))
+        #expect(!ActivityMonitor.contains("/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"))
+        #expect(!ActivityMonitor.contains("/Applications/Activity Monitor.app/Contents/MacOS/Activity Monitor"))
+        #expect(!ActivityMonitor.contains("/bin/kill"))
+    }
 }

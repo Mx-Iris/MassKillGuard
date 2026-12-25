@@ -42,7 +42,8 @@ extension RunningProcess {
 
 extension KillTarget {
     /// A target that only its program tells apart.
-    package static func fixture(_ identifier: ProcessIdentifier, _ path: FilePath) -> KillTarget {
-        KillTarget(process: identifier, program: ProgramIdentity(executablePath: path))
+    package static func fixture(_ identifier: ProcessIdentifier, _ path: FilePath, isProtected: Bool = false) -> KillTarget {
+        let program = ProgramIdentity(executablePath: path)
+        return KillTarget(process: identifier, program: program, protection: isProtected ? program : nil)
     }
 }

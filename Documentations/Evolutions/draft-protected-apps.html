@@ -180,7 +180,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
   <h1><span class="proposal-number">Draft</span> 保护指定的 App</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-25</dd></div>
     <div><dt>项目类型</dt><dd>app</dd></div>
     <div><dt>关联提案</dt><dd>排在《图形界面与系统扩展》之后</dd></div>
@@ -416,7 +416,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
     <tbody>
       <tr><td><code>MassKillGuardCore/ProtectedApp.swift</code> · <code>ProtectedApp</code></td><td><span class="tag tag-added">新增</span></td><td>App 的位置与保护范围，判断一个可执行文件受不受保护、是不是主进程</td><td>名单的一项</td><td class="numeric">1</td></tr>
-      <tr><td><code>MassKillGuardCore/KillPolicy.swift</code> · <code>KillPolicy</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>protectedApps</code>；<code>target(…)</code> 算 <code>isProtected</code> 时也看它；加 <code>isInternalSignal(from:to:)</code></td><td>两层拦截共用同一套规则</td><td class="numeric">1</td></tr>
+      <tr><td><code>MassKillGuardCore/KillPolicy.swift</code> · <code>KillPolicy</code>、<code>KillTarget</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>protectedApps</code>；<code>target(…)</code> 也看它，<code>KillTarget</code> 记下是谁受保护，好点对名字；加 <code>isInternalSignal(from:to:)</code></td><td>两层拦截共用同一套规则</td><td class="numeric">1</td></tr>
       <tr><td><code>MassKillGuardCore/KillWindow.swift</code> · <code>KillWindow</code></td><td><span class="tag tag-changed">修改</span></td><td>受保护的目标单独拒绝，不算进时间窗，也不把来源标成超标</td><td>免得连累同一来源的其他信号</td><td class="numeric">1</td></tr>
       <tr><td><code>MassKillGuardCore/DeadlySignal.swift</code> · <code>ActivityMonitor</code></td><td><span class="tag tag-added">新增</span></td><td>认出活动监视器</td><td>用户本人点的要放过</td><td class="numeric">1</td></tr>
       <tr><td><code>MassKillGuardInterface/GuardConfiguration.swift</code> · <code>GuardConfiguration.problem</code></td><td><span class="tag tag-changed">修改</span></td><td>路径不是绝对路径、不以 <code>.app</code> 结尾、同一个 App 写了两次，都算写错</td><td>写错要说出来，不能悄悄不生效</td><td class="numeric">1</td></tr>
@@ -588,7 +588,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h2>落地步骤</h2>
   <p>测试照旧只在虚拟机里跑，编译去 MacBook。虚拟机在 Ultra 上，用户在用时攒到能用的时候一起验收。步骤 3 与步骤 4 没有共同的文件，可以同时做。</p>
   <ol>
-    <li><strong>规则</strong> —— <code>ProtectedApp</code>、<code>KillPolicy</code>、<code>KillWindow</code>、<code>ActivityMonitor</code>、<code>GuardConfiguration.problem</code>
+    <li><strong>规则</strong>（待验证） —— <code>ProtectedApp</code>、<code>KillPolicy</code>、<code>KillWindow</code>、<code>ActivityMonitor</code>、<code>GuardConfiguration.problem</code>
       <ul>
         <li>依赖：无</li>
         <li>行为：只护主进程时辅助进程不受保护；全护时包里任何可执行文件都受保护；名字只是开头相同的另一个 App（<code>Xcode.app</code> 与 <code>Xcode-26.6.0.app</code>）不受影响；Xcode 里的「模拟器」能单独保护；两种 Cryptex 写法算同一处；一个受保护的目标单独被拒，同一来源的下一个信号照常；受保护的不计入「太多」；路径写错或重复时说出哪里错；缺 <code>scope</code> 时只护主进程</li>

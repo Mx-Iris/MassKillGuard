@@ -5,6 +5,9 @@ public import ProcessInformationCore
 /// Signals come one by one, so whether they are too much only shows when they
 /// are put together. Once a source has gone too far, everything new it aims at
 /// is spared until it has been quiet for the length of the window.
+///
+/// A protected target is judged alone. It is always spared, so it does not count
+/// towards what its source has ended.
 public struct KillWindow: Sendable {
     /// Who a signal is put down to: the process that sends it and those that
     /// led to it, because a loop may start new programs for each target.
@@ -55,6 +58,10 @@ public struct KillWindow: Sendable {
                 activities[source]?.hasBegun = true
             }
             return (.allow, [target])
+        }
+        // Not remembered: other signals of the source are none the worse for it.
+        if let protection = target.protection {
+            return (.deny(.protectedProgram(protection)), [target])
         }
 
         var result: (verdict: Verdict, targets: [KillTarget]) = (.allow, [target])

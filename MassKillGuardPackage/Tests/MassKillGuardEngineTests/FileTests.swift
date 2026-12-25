@@ -2,6 +2,7 @@ import Foundation
 import MassKillGuardCore
 @testable import MassKillGuardEngine
 import MassKillGuardInterface
+import System
 import Testing
 
 /// A directory that goes away with the test.
@@ -91,6 +92,55 @@ struct ConfigurationStoreTests {
             try store.update { $0.signalMode = .observe }
         }
         #expect(try Data(contentsOf: directory.paths.configuration) == Data(text.utf8))
+    }
+
+    @Test("protected apps are read from the file, by default with their main process only, and written back")
+    func protectedApps() throws {
+        let directory = try TemporaryDirectory()
+        let store = ConfigurationStore(url: directory.paths.configuration)
+        #expect(store.current.policy.protectedApps.isEmpty)
+        try directory.paths.configuration.write(Data(#"""
+        {"policy": {"protectedApps": [
+            {"path": "/Applications/Xcode.app"}, {"path": "/Applications/Google Chrome.app", "scope": "allProcesses"}
+        ]}}
+        """#.utf8))
+        let apps = [
+            ProtectedApp(path: "/Applications/Xcode.app", scope: .mainProcess),
+            ProtectedApp(path: "/Applications/Google Chrome.app", scope: .allProcesses),
+        ]
+        #expect(store.problem == nil)
+        #expect(store.current.policy == KillPolicy(protectedApps: apps))
+        try store.update { $0.signalMode = .enforce }
+        #expect(ConfigurationStore(url: directory.paths.configuration).current.policy.protectedApps == apps)
+    }
+
+    @Test("a protected app that could never match, or is there twice, counts as a broken file", arguments: [
+        (#"[{"path": "Xcode.app"}]"#, #""Xcode.app" is not the path of an app."#),
+        (#"[{"path": ""}]"#, "\"\" is not the path of an app."),
+        (#"[{"path": "/Applications/Xcode"}]"#, #""/Applications/Xcode" is not the path of an app."#),
+        (#"[{"path": "/Applications/Xcode.app/Contents/MacOS/Xcode"}]"#, "is not the path of an app."),
+        (
+            #"[{"path": "/Applications/Xcode.app"}, {"path": "/Applications/Xcode.app/", "scope": "allProcesses"}]"#,
+            #"The app "/Applications/Xcode.app" is in the list of protected apps twice."#
+        ),
+        (
+            #"[{"path": "/System/Cryptexes/App/Safari.app"}, {"path": "/System/Volumes/Preboot/Cryptexes/App/Safari.app"}]"#,
+            "is in the list of protected apps twice."
+        ),
+        (#"[{"scope": "allProcesses"}]"#, #"In "policy.protectedApps."#),
+        (#"[{"path": "/Applications/Xcode.app", "scope": "some"}]"#, #"In "policy.protectedApps."#),
+    ])
+    func wrongProtectedApps(list: String, part: String) throws {
+        let directory = try TemporaryDirectory()
+        let text = Data(#"{"policy": {"protectedApps": \#(list)}}"#.utf8)
+        try directory.paths.configuration.write(text)
+        let store = ConfigurationStore(url: directory.paths.configuration)
+        #expect(store.current == GuardConfiguration())
+        #expect(try #require(store.problem).contains(part))
+        #expect(throws: InvalidConfiguration.self) {
+            try store.update { $0.signalMode = .enforce }
+        }
+        #expect(try Data(contentsOf: directory.paths.configuration) == text)
     }
 
     @Test("settings that are there but cannot be read are a problem too, and only none at all are fine")

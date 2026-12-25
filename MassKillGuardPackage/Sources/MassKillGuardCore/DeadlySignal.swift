@@ -26,6 +26,16 @@ public enum SystemService {
     }
 }
 
+/// The app in which people end processes by hand. It is not a service of the
+/// system, but whatever it ends, somebody has picked it on the screen.
+public enum ActivityMonitor {
+    private static let app: FilePath = "/System/Applications/Utilities/Activity Monitor.app"
+
+    public static func contains(_ executablePath: FilePath) -> Bool {
+        executablePath.starts(with: app)
+    }
+}
+
 extension ProcessIdentifier {
     /// The parents of the process right now, the closest first.
     public func currentAncestors() -> [ProcessIdentifier] {

@@ -1,6 +1,6 @@
 # Draft - 保护指定的 App
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: Mx-Iris
 - **创建日期**: 2026-12-25
 - **最后更新**: 2026-12-25
@@ -96,7 +96,7 @@
 | 文件 / 类型 | 动作 | 改什么 | 为什么 | 步骤 |
 |---|---|---|---|---|
 | `MassKillGuardCore/ProtectedApp.swift` · `ProtectedApp` | 新增 | App 的位置与保护范围，判断一个可执行文件受不受保护、是不是主进程 | 名单的一项 | 1 |
-| `MassKillGuardCore/KillPolicy.swift` · `KillPolicy` | 修改 | 加 `protectedApps`；`target(…)` 算 `isProtected` 时也看它；加 `isInternalSignal(from:to:)` | 两层拦截共用同一套规则 | 1 |
+| `MassKillGuardCore/KillPolicy.swift` · `KillPolicy`、`KillTarget` | 修改 | 加 `protectedApps`；`target(…)` 也看它，`KillTarget` 记下是谁受保护，好点对名字；加 `isInternalSignal(from:to:)` | 两层拦截共用同一套规则 | 1 |
 | `MassKillGuardCore/KillWindow.swift` · `KillWindow` | 修改 | 受保护的目标单独拒绝，不算进时间窗，也不把来源标成超标 | 免得连累同一来源的其他信号 | 1 |
 | `MassKillGuardCore/DeadlySignal.swift` · `ActivityMonitor` | 新增 | 认出活动监视器 | 用户本人点的要放过 | 1 |
 | `MassKillGuardInterface/GuardConfiguration.swift` · `GuardConfiguration.problem` | 修改 | 路径不是绝对路径、不以 `.app` 结尾、同一个 App 写了两次，都算写错 | 写错要说出来，不能悄悄不生效 | 1 |
@@ -337,7 +337,7 @@ extension ProtectedApp {
 
 测试照旧只在虚拟机里跑，编译去 MacBook。虚拟机在 Ultra 上，用户在用时攒到能用的时候一起验收。
 
-1. **规则** —— `ProtectedApp`、`KillPolicy`、`KillWindow`、`ActivityMonitor`、`GuardConfiguration.problem`
+1. **规则**（待验证） —— `ProtectedApp`、`KillPolicy`、`KillWindow`、`ActivityMonitor`、`GuardConfiguration.problem`
    - 依赖：无
    - 行为：只护主进程时辅助进程不受保护；全护时包里任何可执行文件都受保护；名字只是开头相同的另一个 App（`Xcode.app` 与 `Xcode-26.6.0.app`）不受影响；Xcode 里的「模拟器」能单独保护；两种 Cryptex 写法算同一处；一个受保护的目标单独被拒，同一来源的下一个信号照常；受保护的不计入「太多」；路径写错或重复时说出哪里错；缺 `scope` 时只护主进程
    - 验收：单元测试 → 退出码 0；`mass-kill-guard check killall <名字>` 对一个临时 `.app` 说会拦、对它的辅助进程说不拦

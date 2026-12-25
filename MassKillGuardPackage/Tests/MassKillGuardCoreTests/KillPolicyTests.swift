@@ -63,6 +63,57 @@ struct KillPolicyTests {
         #expect(policy.verdict(ending: [target(10, "/opt/homebrew/bin/herdr", "server")]) != .allow)
         #expect(policy.verdict(ending: [target(10, "herdr")]) == .allow)
     }
+
+    // MARK: - Protected apps
+
+    private let xcode: FilePath = "/Applications/Xcode.app/Contents/MacOS/Xcode"
+    private let compiler: FilePath = "/Applications/Xcode.app/Contents/Developer/usr/bin/swift-frontend"
+
+    private func verdict(ending executablePaths: FilePath..., under policy: KillPolicy) -> Verdict {
+        policy.verdict(ending: executablePaths.enumerated().map { index, path in
+            policy.target(ProcessIdentifier(rawValue: pid_t(100 + index)), executablePath: path, arguments: [path.string], herdrPane: nil)
+        })
+    }
+
+    @Test("one protected app among the targets is too much, whatever else there is")
+    func protectedApp() {
+        let policy = KillPolicy(protectedApps: [ProtectedApp(path: "/Applications/Xcode.app")])
+        let denied = Verdict.deny(.protectedProgram(ProgramIdentity(executablePath: xcode)))
+        #expect(verdict(ending: xcode, under: policy) == denied)
+        #expect(verdict(ending: "/usr/bin/tail", compiler, xcode, under: policy) == denied)
+        #expect(verdict(ending: "/usr/bin/tail", compiler, under: policy) == .allow)
+        #expect(verdict(ending: xcode, under: KillPolicy()) == .allow)
+    }
+
+    @Test("the other processes of an app are only protected when that is asked for")
+    func scopeOfProtectedApp() {
+        let policy = KillPolicy(protectedApps: [ProtectedApp(path: "/Applications/Xcode.app", scope: .allProcesses)])
+        #expect(verdict(ending: compiler, under: policy) != .allow)
+        #expect(verdict(ending: "/Applications/Xcode-26.6.0.app/Contents/MacOS/Xcode", under: policy) == .allow)
+    }
+
+    @Test("an app inside of another one is named itself")
+    func nameOfNestedApp() {
+        let simulator: FilePath = "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app"
+        let executable: FilePath = "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator"
+        let policy = KillPolicy(protectedApps: [ProtectedApp(path: simulator)])
+        guard case .deny(.protectedProgram(let program)) = verdict(ending: executable, under: policy) else {
+            Issue.record("the app inside is not protected")
+            return
+        }
+        #expect(program.path == simulator)
+    }
+
+    @Test("the main process of a protected app may end what belongs to the app, and nobody else may")
+    func internalSignals() {
+        let policy = KillPolicy(protectedApps: [ProtectedApp(path: "/Applications/Xcode.app", scope: .allProcesses)])
+        #expect(policy.isInternalSignal(from: xcode, to: compiler))
+        #expect(!policy.isInternalSignal(from: compiler, to: xcode))
+        #expect(!policy.isInternalSignal(from: "/bin/zsh", to: compiler))
+        #expect(!policy.isInternalSignal(from: xcode, to: "/Applications/Notes+.app/Contents/MacOS/Notes+"))
+        #expect(!policy.isInternalSignal(from: "/Applications/Xcode-26.6.0.app/Contents/MacOS/Xcode", to: compiler))
+        #expect(!KillPolicy().isInternalSignal(from: xcode, to: compiler))
+    }
 }
 
 @Suite("What a command would do")

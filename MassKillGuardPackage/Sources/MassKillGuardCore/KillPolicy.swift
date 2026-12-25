@@ -20,6 +20,11 @@ public struct ProgramIdentity: Hashable, Sendable, CustomStringConvertible {
         self.path = executablePath
     }
 
+    /// The app that somebody protects, even when it is inside of another one.
+    init(_ app: ProtectedApp) {
+        path = app.path
+    }
+
     public var description: String {
         path.string
     }
@@ -39,17 +44,23 @@ public struct KillTarget: Hashable, Sendable {
     public var program: ProgramIdentity
     public var agentSession: AgentSession?
 
+    /// What makes ending this one alone too much, or `nil` when nothing does: the
+    /// app that is protected, or the program of the protected command.
+    public var protection: ProgramIdentity?
+
     /// Whether ending this one alone is too much.
-    public var isProtected: Bool
+    public var isProtected: Bool {
+        protection != nil
+    }
 
     /// Creates a target.
     public init(
-        process: ProcessIdentifier, program: ProgramIdentity, agentSession: AgentSession? = nil, isProtected: Bool = false
+        process: ProcessIdentifier, program: ProgramIdentity, agentSession: AgentSession? = nil, protection: ProgramIdentity? = nil
     ) {
         self.process = process
         self.program = program
         self.agentSession = agentSession
-        self.isProtected = isProtected
+        self.protection = protection
     }
 }
 
@@ -72,16 +83,21 @@ public struct KillPolicy: Codable, Equatable, Sendable {
     /// run with. `herdr server` holds all panes with everything in them.
     public var protectedCommands: [[String]]
 
+    /// The apps that nobody should end by accident. None by default.
+    public var protectedApps: [ProtectedApp]
+
     /// Creates a policy.
     public init(
         programLimit: Int = 5, agentSessionLimit: Int = 2, windowSeconds: Double = 1,
-        agentProgramNames: Set<String> = ["claude", "codex", "agy"], protectedCommands: [[String]] = [["herdr", "server"]]
+        agentProgramNames: Set<String> = ["claude", "codex", "agy"], protectedCommands: [[String]] = [["herdr", "server"]],
+        protectedApps: [ProtectedApp] = []
     ) {
         self.programLimit = programLimit
         self.agentSessionLimit = agentSessionLimit
         self.windowSeconds = windowSeconds
         self.agentProgramNames = agentProgramNames
         self.protectedCommands = protectedCommands
+        self.protectedApps = protectedApps
     }
 
     /// Describes a process as a target.
@@ -91,19 +107,32 @@ public struct KillPolicy: Codable, Equatable, Sendable {
         let programName = arguments.first.flatMap { FilePath($0).lastComponent?.string }
         let isAgent = programName.map(agentProgramNames.contains) ?? false
         let command = [programName].compactMap(\.self) + arguments.dropFirst()
+        let program = ProgramIdentity(executablePath: executablePath)
+        let isProtectedCommand = protectedCommands.contains { !$0.isEmpty && command.starts(with: $0) }
         return KillTarget(
             process: process,
-            program: ProgramIdentity(executablePath: executablePath),
+            program: program,
             agentSession: isAgent ? herdrPane.map(AgentSession.pane) ?? .process(process) : nil,
-            isProtected: protectedCommands.contains { !$0.isEmpty && command.starts(with: $0) }
+            protection: protectedApps.first { $0.protects(executablePath) }.map { ProgramIdentity($0) }
+                ?? (isProtectedCommand ? program : nil)
         )
+    }
+
+    /// Whether a signal is the business of a protected app alone: its main process
+    /// ends another process of it.
+    ///
+    /// - Parameters:
+    ///   - sender: The executable of the process that sends the signal.
+    ///   - target: The executable of the process that the signal is sent to.
+    public func isInternalSignal(from sender: FilePath, to target: FilePath) -> Bool {
+        protectedApps.contains { $0.isMainExecutable(sender) && $0.contains(target) }
     }
 
     /// Whether these processes may end together.
     public func verdict(ending targets: some Sequence<KillTarget>) -> Verdict {
         let targets = Array(targets)
-        if let protected = targets.first(where: \.isProtected) {
-            return .deny(.protectedProgram(protected.program))
+        if let protection = targets.lazy.compactMap(\.protection).first {
+            return .deny(.protectedProgram(protection))
         }
         let sessionCount = Set(targets.compactMap(\.agentSession)).count
         if agentSessionLimit > 0, sessionCount >= agentSessionLimit {
@@ -140,7 +169,8 @@ extension KillPolicy {
             agentSessionLimit: container.decodeIfPresent(Int.self, forKey: .agentSessionLimit) ?? standard.agentSessionLimit,
             windowSeconds: container.decodeIfPresent(Double.self, forKey: .windowSeconds) ?? standard.windowSeconds,
             agentProgramNames: container.decodeIfPresent(Set<String>.self, forKey: .agentProgramNames) ?? standard.agentProgramNames,
-            protectedCommands: container.decodeIfPresent([[String]].self, forKey: .protectedCommands) ?? standard.protectedCommands
+            protectedCommands: container.decodeIfPresent([[String]].self, forKey: .protectedCommands) ?? standard.protectedCommands,
+            protectedApps: container.decodeIfPresent([ProtectedApp].self, forKey: .protectedApps) ?? standard.protectedApps
         )
     }
 }

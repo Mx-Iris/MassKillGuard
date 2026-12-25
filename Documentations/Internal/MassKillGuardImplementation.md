@@ -1,6 +1,6 @@
 # MassKillGuard：实现说明
 
-> 配套提案：[初始设计](../Evolutions/0001-mass-kill-guard-initial-design.md)（拦截规则）与 [图形界面与系统扩展](../Evolutions/draft-app-and-system-extension.md)（现在的安装形态）。
+> 配套提案：[初始设计](../Evolutions/0001-mass-kill-guard-initial-design.md)（拦截规则）、[图形界面与系统扩展](../Evolutions/draft-app-and-system-extension.md)（现在的安装形态）与 [保护指定的 App](../Evolutions/draft-protected-apps.md)。
 > 面向维护者，记下从代码里看不出、改错了会出事的决定。
 
 ## 结构
@@ -94,6 +94,16 @@ MassKillGuardPackage/
 信号层不能照搬。豁免一直持续到来源安静下来，一个从暂停期间开始、不停循环的脚本永远不会安静，暂停结束后就再也拦不住。所以信号层每个信号都重新看一次暂停，暂停一结束，同一个循环的下一个信号就被拦。
 
 由此带来 `SignalBursts` 按「来源加结果」分开记。它把一串信号攒成一条日志；同一个循环跨过暂停的终点时，前半是 `paused`、后半是 `stopped`。只按来源记，后半会并进前半那一条，没人知道有东西被拦了，也不会发通知。
+
+### 22. 受保护的目标不进时间窗
+
+受保护的有两种：`protectedCommands` 里的命令和 `protectedApps` 里的 App。`KillWindow` 碰到这样的目标，在「来源已获豁免」的检查之后就单独拒绝，什么都不记：不算进「太多」，也不把来源标成超标。
+
+不能图省事让它走后面的计数。那样来源会被标成超标，第 4 条说的「新目标全部拒绝」就会落到同一来源的其他信号上：开着拦截时，`kill` 一串进程号，只要里面有一个受保护的，排在它后面的全都杀不掉；只记录时，日志会把这些不相干的信号写成「太多」。受保护的没有真的被结束，本来也不该计数。
+
+豁免的检查必须排在前面，否则「放行一次」和已获准启动的 `pkill` 杀到受保护的目标时还会被拦。
+
+`pkill` 与 `killall` 不经过时间窗，仍由 `KillPolicy.verdict(ending:)` 整体决定：命中一个受保护的，整条命令不执行。启动之前只能选跑或不跑，没法只留下其中一个。
 
 ## 密码与请求
 

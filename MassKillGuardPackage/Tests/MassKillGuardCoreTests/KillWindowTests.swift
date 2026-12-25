@@ -122,6 +122,56 @@ struct KillWindowTests {
         #expect(verdicts.last != .allow)
     }
 
+    private func protectedTarget(_ number: Int) -> KillTarget {
+        .fixture(
+            ProcessIdentifier(rawValue: pid_t(2000 + number)), FilePath("/Applications/App-\(number).app/Contents/MacOS/App"),
+            isProtected: true
+        )
+    }
+
+    @Test("a protected target is spared alone, and the next signals of the source go on as before")
+    func protectedTargetAlone() {
+        var window = KillWindow()
+        let program = ProgramIdentity(executablePath: "/Applications/App-0.app")
+        let first = window.verdict(adding: protectedTarget(0), from: [50, 40], at: 0, policy: policy)
+        #expect(first.verdict == .deny(.protectedProgram(program)))
+        #expect(first.targets == [protectedTarget(0)])
+        #expect(window.verdict(adding: target(0), from: [50, 40], at: 0, policy: policy).verdict == .allow)
+        // Trying again does not help.
+        #expect(window.verdict(adding: protectedTarget(0), from: [50, 40], at: 0, policy: policy).verdict == .deny(.protectedProgram(program)))
+    }
+
+    @Test("protected targets do not count towards what is too much")
+    func protectedTargetsDoNotCount() {
+        var window = KillWindow()
+        for index in 0 ..< 10 {
+            #expect(window.verdict(adding: protectedTarget(index), from: [50], at: 0, policy: policy).verdict != .allow)
+        }
+        // Four of the others still go through, and the fifth is one too many.
+        let results = (0 ..< 5).map { window.verdict(adding: target($0), from: [50], at: 0, policy: policy) }
+        #expect(results.prefix(4).allSatisfy { $0.verdict == .allow })
+        #expect(results.last?.verdict == .deny(.manyPrograms(5)))
+        #expect(results.last?.targets.contains(where: \.isProtected) == false)
+    }
+
+    @Test("a source that went too far cannot end a protected target either, and is told why")
+    func protectedTargetAfterTooMany() {
+        var window = KillWindow()
+        for index in 0 ..< 5 {
+            _ = window.verdict(adding: target(index), from: [50], at: 0, policy: policy)
+        }
+        let result = window.verdict(adding: protectedTarget(0), from: [50], at: 0, policy: policy)
+        #expect(result.verdict == .deny(.protectedProgram(protectedTarget(0).program)))
+        #expect(result.targets == [protectedTarget(0)])
+    }
+
+    @Test("an exempt source may also end what is protected")
+    func exemptionForProtectedTargets() {
+        var window = KillWindow()
+        window.exempt(50, at: 0)
+        #expect(window.verdict(adding: protectedTarget(0), from: [50, 40], at: 0, policy: policy).verdict == .allow)
+    }
+
     @Test("quiet sources are forgotten")
     func memory() {
         var window = KillWindow()
