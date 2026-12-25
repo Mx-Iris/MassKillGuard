@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - 用开发证书签名</title>
+<style id="proposal-page-style">
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
+   previews run sandboxed and read only the previewed file, so each page carries a copy in
+   <style id="proposal-page-style">, written by sync_proposal_styles.py (evolution skill).
+   Edit ProposalPage.css, then run the script; never edit the copy inside a page.
+   Page-specific rules go in a separate <style> block in the page, never here. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Hierarchy trees: nested ul/li drawn with connector lines; never a text tree in a pre */
+.tree { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 10px 14px; margin: 12px 0;
+  font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree li { position: relative; margin: 0; padding: 3px 0; }
+.tree li li { padding-left: 24px; }
+.tree li li::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px solid var(--kept); }
+.tree li li:last-child::before { bottom: auto; height: 15px; }
+.tree li li::after { content: ""; position: absolute; left: 8px; top: 15px; width: 12px; border-top: 1px solid var(--kept); }
+.tree .node { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 6px; border: 1.2px solid var(--kept); background: var(--kept-fill); }
+.tree .node-added { border: 1.5px solid var(--added); background: var(--added-fill); }
+.tree .node-changed { border: 1.5px solid var(--changed); background: var(--changed-fill); }
+.tree .node-removed { border: 1.5px dashed var(--removed); background: var(--removed-fill); text-decoration: line-through; }
+.tree .node-moved { border: 1.5px solid var(--moved); background: var(--moved-fill); }
+.tree .type { color: var(--secondary); }
+.tree .note { margin-left: 10px; font-size: 11.5px; color: var(--secondary); overflow-wrap: anywhere; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> 用开发证书签名</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-25</dd></div>
+    <div><dt>项目类型</dt><dd>app</dd></div>
+    <div><dt>原文</dt><dd><code>draft-developer-signing.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#interface">界面原型图</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#approach">提议方案</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#research">前期调研</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#follow-ups">后续项</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+<p>默认改用团队的 Apple Development 证书签名，扩展带上 Apple 批给团队的 Endpoint Security 权限，不再靠临时签名。签名有了固定的身份，扩展只接受同一团队签的程序连接。安装时会说明这份签名到哪天为止。没有证书的机器和虚拟机加 <code>--ad-hoc</code>，照旧用临时签名。</p>
+<p>已经装着临时签名版的，第一次换要在屏幕上输密码移除旧扩展，再允许一次新的；设置和日志都留着。</p>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+<ul class="legend"><li><i class="swatch swatch-added"></i>新增</li><li><i class="swatch swatch-changed"></i>修改</li><li><i class="swatch swatch-kept"></i>不变</li></ul>
+<div class="figure"><svg viewBox="0 0 1000 470" role="img" aria-label="How install.sh signs and installs">
+<rect class="group" x="10" y="10" width="300" height="170" rx="10"/><text class="group-label" x="22" y="30">install.sh: build</text><rect class="box-changed" x="25" y="42" width="270" height="44" rx="6"/><text x="35" y="60">signed by the team</text><text class="caption" x="35" y="77">xcodebuild -allowProvisioningUpdates</text><rect class="box-added" x="25" y="112" width="270" height="44" rx="6"/><text x="35" y="130">--ad-hoc</text><text class="caption" x="35" y="147">CODE_SIGNING_ALLOWED=NO</text>
+<rect class="group" x="350" y="10" width="640" height="450" rx="10"/><text class="group-label" x="362" y="30">install.sh: install</text>
+<rect class="box-added" x="365" y="77" width="170" height="44" rx="6"/><text x="375" y="95">teamOf(app)</text><text class="caption" x="375" y="112">who has signed it?</text>
+<rect class="box-added" x="600" y="42" width="375" height="44" rx="6"/><text x="610" y="60">checkCertificate, checkProfile</text><text class="caption" x="610" y="77">this Mac registered? expired? what day?</text>
+<rect class="box-changed" x="600" y="112" width="375" height="44" rx="6"/><text x="610" y="130">codesign --sign -</text><text class="caption" x="610" y="147">only when SIP is off</text>
+<rect class="box-added" x="600" y="200" width="375" height="44" rx="6"/><text x="610" y="218">otherExtensionIsInstalled(team)</text><text class="caption" x="610" y="235">the installed one is of another team, or of none</text>
+<rect class="box-added" x="600" y="270" width="375" height="44" rx="6"/><text x="610" y="288">removeExtension</text><text class="caption" x="610" y="305">old app --deactivate, password on the screen</text>
+<rect class="box-kept" x="600" y="340" width="375" height="44" rx="6"/><text x="610" y="358">placeApplication</text><text class="caption" x="610" y="375">one step; settings and log stay</text>
+<rect class="box-kept" x="600" y="405" width="375" height="44" rx="6"/><text x="610" y="423">open the app</text><text class="caption" x="610" y="440">asks the system for the new extension</text>
+<path class="arrow" d="M 295 64 L 365 92"/><path class="arrow" d="M 295 134 L 365 106"/><path class="arrow" d="M 535 92 L 600 64"/><path class="arrow" d="M 535 106 L 600 134"/>
+<path class="arrow" d="M 787 156 L 787 200"/><path class="arrow" d="M 975 64 L 984 64 L 984 222 L 975 222"/><path class="arrow" d="M 787 244 L 787 270"/><path class="arrow" d="M 787 314 L 787 340"/><path class="arrow" d="M 787 384 L 787 405"/>
+<text class="caption" x="800" y="260">yes</text></svg></div><p class="figure-caption">安装脚本：两种成品走同一条路，签名只在前面分开。</p>
+<div class="figure"><svg viewBox="0 0 1000 200" role="img" aria-label="Who can connect to the extension">
+<rect class="group" x="10" y="10" width="240" height="180" rx="10"/><text class="group-label" x="22" y="30">Programs of the user</text><rect class="box-kept" x="25" y="42" width="210" height="44" rx="6"/><text x="35" y="60">MassKillGuard.app</text><text class="caption" x="35" y="77">same team</text><rect class="box-kept" x="25" y="112" width="210" height="44" rx="6"/><text x="35" y="130">any other program</text><text class="caption" x="35" y="147">another team, or none</text>
+<rect class="group" x="330" y="10" width="660" height="180" rx="10"/><text class="group-label" x="342" y="30">MassKillGuardExtension</text><rect class="box-added" x="345" y="42" width="290" height="44" rx="6"/><text x="355" y="60">CodeSignature.requirementForSameTeam</text><text class="caption" x="355" y="77">nil without a team: all can connect</text><rect class="box-changed" x="345" y="112" width="290" height="44" rx="6"/><text x="355" y="130">NSXPCListener</text><text class="caption" x="355" y="147">refuses who does not satisfy it</text><rect class="box-kept" x="700" y="77" width="275" height="44" rx="6"/><text x="710" y="95">GuardServiceHost</text><text class="caption" x="710" y="112">limits, password: unchanged</text>
+<path class="arrow" d="M 235 64 L 345 128"/><path class="arrow arrow-weak" d="M 235 134 L 345 138"/><path class="arrow" d="M 490 86 L 490 112"/><path class="arrow" d="M 635 134 L 700 105"/></svg></div><p class="figure-caption">扩展由团队签名时，只有同一团队的程序连得上；虚线是会被拒绝的。</p>
+</section>
+
+<section id="interface">
+  <h2>界面原型图</h2>
+<p>无：app 的界面没有变，只有安装脚本多了几句话。</p>
+</section>
+
+<section id="motivation">
+  <h2>动机</h2>
+<ul><li>0002 写着「没有权限，要向 Apple 申请」，这个前提不成立：团队已经有开发用的 Endpoint Security 权限，只是没在这个扩展的标识符上打开。当时只看了本机有没有带这项权限的描述文件，没有问用户。</li><li>临时签名每次编译都变，扩展认不出谁是自己的 app。任何程序都能连上它，冒充 app 说「已经通知过用户」，拦截的通知就不再发（实现说明第 15 条）。</li><li>临时签名必须一直关着 SIP（系统完整性保护）。</li></ul>
+</section>
+
+<section id="approach">
+  <h2>提议方案</h2>
+<p><strong>编译</strong>：<code>install.sh</code> 默认让 Xcode 自动签名，描述文件由 Xcode 生成或更新。Release 去掉调试用的 <code>get-task-allow</code> 权限，免得别的程序借它钻进 app。命令行用同一张证书签，不带任何权限。证书按哈希选，因为续期后会有两张同名的。</p>
+<p><strong>安装</strong>：看拿到的成品是谁签的，再决定怎么做。</p>
+<ul><li>有团队：原样安装，不重签。动系统之前先查描述文件：这台 Mac 在不在设备清单里、过没过期。不查的话，装完扩展起不来，系统也不说原因，而旧扩展已经没了。</li><li>没有团队：和以前一样，在要装的那台做临时签名，并要求 SIP 关着。</li></ul>
+<p><strong>换签名</strong>：已装的扩展属于另一个团队（或没有团队）时，先用旧 app 弹密码框移除旧扩展，确认停了再装新的。取消密码框就什么都不改。同一团队之间的更新不受影响，仍然不用再允许。</p>
+<p><strong>连接</strong>：扩展自己由团队签名时，只接受同一团队签的程序。密码核验照旧，它挡的是另一件事：这一条只防冒充，不能防住钻进 app 里的程序。</p>
+<h3>非目标</h3>
+<ul><li>不公证、不用 Developer ID 发布：权限只批了开发用途，只给用户自己的机器用。</li><li>不在菜单里提醒快到期：先由安装时的提示和 README 说明，见后续项。</li><li>不把虚拟机登记进团队：检查仍用临时签名，能测到的都一样。</li></ul>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+<div class="table-wrap"><table><thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead><tbody>
+<tr><td><code>MassKillGuard.xcodeproj</code></td><td><span class="tag tag-changed">修改</span></td><td>自动签名、团队、app 与扩展的权限文件；Release 去掉 <code>get-task-allow</code></td><td>由 Xcode 签名</td><td>1</td></tr>
+<tr><td><code>MassKillGuardPackage/Sources/MassKillGuardEngine/CodeSignature.swift</code> · <code>CodeSignature</code></td><td><span class="tag tag-added">新增</span></td><td>读出自己的团队，写成对方要满足的条件</td><td>只接受同一团队</td><td>1</td></tr>
+<tr><td><code>MassKillGuardExtension/main.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>有团队时给监听加上条件，并记进日志</td><td>同上</td><td>1</td></tr>
+<tr><td><code>MassKillGuardPackage/Tests/MassKillGuardEngineTests/CodeSignatureTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>条件写得对不对、系统程序没有团队</td><td>测试</td><td>1</td></tr>
+<tr><td><code>MassKillGuardPackage/Tests/MassKillGuardEngineTests/InstalledExtensionTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>别的团队连不上，但仍算「扩展在」</td><td>测试</td><td>1</td></tr>
+<tr><td><code>install.sh</code></td><td><span class="tag tag-changed">修改</span></td><td>默认用证书编译，<code>--ad-hoc</code>，查描述文件与到期日，换签名时先移除旧扩展</td><td>安装流程</td><td>2</td></tr>
+<tr><td><code>Scripts/check-installation.zsh</code>、<code>Scripts/check-app.zsh</code></td><td><span class="tag tag-changed">修改</span></td><td>编译时加 <code>--ad-hoc</code></td><td>虚拟机没登记进团队</td><td>2</td></tr>
+<tr><td><code>README.md</code>、使用指南、实现说明</td><td><span class="tag tag-changed">修改</span></td><td>更正「没有权限」，写清两种签名</td><td>说法过时</td><td>3</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+<details><summary>展开</summary><div class="details-body">
+<pre><code>public enum CodeSignature {
+    /// `nil` when no team has signed this program.
+    public static var requirementForSameTeam: String? { get }
+    static func requirement(forTeam teamIdentifier: String) -&gt; String
+    static func teamIdentifier(ofProgramAt url: URL) -&gt; String?
+}</code></pre>
+<p>条件写成 <code>anchor apple generic and certificate leaf[subject.OU] = &quot;&lt;team&gt;&quot;</code>。前半句不能省：团队标识只是证书里的一个字段，谁都能自己做一张写着它的证书，只有 Apple 签发的才算数。</p>
+<p>被拒绝的连接收到的错误不是「没有这个服务」，所以 <code>InstalledExtension.ask</code> 仍答 <code>.isSilent</code>，算扩展在运行。<code>mass-kill-guard daemon</code> 靠它避免同时跑两个守卫。</p>
+</div></details>
+</section>
+
+<section id="research">
+  <h2>前期调研</h2>
+<details><summary>展开</summary><div class="details-body">
+<p><strong>权限与描述文件</strong></p>
+<ul><li>受管权限由 Apple 分给团队，再在具体标识符的 Capabilities 页打开；有时只批给开发用途（Apple 帮助「Provisioning with managed capabilities」「Capability Requests」）。</li><li>描述文件（provisioning profile）列着允许的权限、证书和设备。<code>system-extension.install</code> 不用申请，自动签名就会带上。</li><li>用真证书签名、带受限权限却没有描述文件的程序，一启动就被系统杀掉，关了 SIP 也一样（0001 实测）。单个可执行文件嵌不了描述文件，所以命令行不能带 Endpoint Security 权限。</li></ul>
+<p><strong>小实验：团队能不能给这两个标识符签名</strong> —— 做法：标识符与正式版相同的空壳 app 加扩展，自动签名，<code>xcodebuild -allowProvisioningUpdates</code>。结论：权限在标识符上打开之前失败，打开之后成功。</p>
+<div class="table-wrap"><table><thead><tr><th>问题</th><th>结论</th><th>证据</th></tr></thead><tbody>
+<tr><td>权限没打开时</td><td>描述文件生成了，但没有这项权限</td><td><code>error: … Endpoint Security capability needs to be assigned to your team and bundle identifier by Apple</code></td></tr>
+<tr><td>打开之后</td><td>扩展的描述文件带 <code>endpoint-security.client</code></td><td><code><strong> BUILD SUCCEEDED </strong></code>，退出码 0</td></tr>
+<tr><td>描述文件多久到期</td><td>一年，2027-12-25</td><td><code>ExpirationDate</code></td></tr>
+<tr><td>能在哪些机器上用</td><td>团队登记过的 4 台 Mac</td><td><code>ProvisionedDevices</code></td></tr>
+</tbody></table></div>
+<p><strong>现状代码</strong></p>
+<ul><li><code>install.sh</code> 用 <code>CODE_SIGNING_ALLOWED=NO</code> 编译，装的时候才做临时签名；开头就要求 SIP 关着。</li><li>系统按团队加标识符认扩展，没有团队时 <code>systemextensionsctl list</code> 的团队一栏是 <code>-</code>。</li><li>能移除扩展的只有包含它的 app（实现说明第 19 条），所以旧扩展要在换掉旧 app 之前移除。</li><li><code>NSXPCListener.setConnectionCodeSigningRequirement(_:)</code>（macOS 13 起）让系统替服务拒绝签名不符的连接。</li></ul>
+<p><strong>没有验证的</strong>（推测）</p>
+<ul><li>描述文件或证书到期后，已经装好的扩展还能不能启动。按不能处理：安装时取两者里更早的那天提醒。</li><li>开着 SIP 的 Mac 上能不能用。脚本不再拦，但没试过。</li></ul>
+</div></details>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+<h3>用户可见变化</h3>
+<ul><li><code>install.sh</code> 装完多两行：由哪个团队签名、哪天之前要重新编译安装。</li><li>从临时签名换过来时多一次密码框，再允许一次扩展。</li><li>新增 <code>--ad-hoc</code>。以前不带参数的 <code>./install.sh</code> 不需要证书，现在需要；没有证书时会提示改用 <code>--ad-hoc</code>。</li></ul>
+<h3>可发现性</h3>
+<p>README 的「Requirements」与「Installation」写明两种签名；没有证书时脚本自己提示。</p>
+<h3>数据与配置兼容</h3>
+<p>设置、日志、登录项和通知权限都不受影响。</p>
+<h3>平台与最低版本</h3>
+<p>不变。用证书签的不再要求关 SIP，但只在关着 SIP 的 Mac 上试过。</p>
+<h3>发布</h3>
+<p>需要 Apple 批给团队的 <code>com.apple.developer.endpoint-security.client</code>（开发用途），在扩展的标识符上打开。</p>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+<ol><li><strong>工程签名与连接条件</strong> —— 改动地图前五行<ul><li>行为：别的团队签的程序连不上扩展</li><li>行为：连不上的一方仍知道扩展在运行</li><li>行为：没有团队签名的扩展照旧谁都能连</li></ul></li><li><strong>安装脚本</strong> —— <code>install.sh</code> 与两个检查脚本<ul><li>行为：团队签的成品原样安装，装完说明到哪天为止</li><li>行为：这台 Mac 不在描述文件里时，什么都不改就停下</li><li>行为：已装的扩展属于另一个团队时，先移除它再装</li><li>行为：临时签名的安装、更新、拒绝旧版本和以前一样</li></ul></li><li><strong>文档与换装</strong> —— README、指南、实现说明；在 Ultra 上从临时签名换成团队签名</li></ol>
+</section>
+
+<section id="results">
+  <h2>实测结果</h2>
+<div class="table-wrap"><table><thead><tr><th>检查</th><th>在哪</th><th>结果</th></tr></thead><tbody>
+<tr><td>单元测试 380 项，其中 3 项新增</td><td>macOS 26.6.2 虚拟机</td><td>全部通过</td></tr>
+<tr><td><code>Scripts/check-installation.zsh</code>：临时签名的安装、更新、拒绝旧版本</td><td>同上</td><td>退出码 0；「第一版后台服务能工作」一项按设计跳过</td></tr>
+<tr><td>团队签的成品装到没登记的机器</td><td>同上</td><td>退出码 1，说明原因，前后状态完全一样</td></tr>
+<tr><td>从临时签名换成团队签名</td><td>Ultra，macOS 27.2.1，SIP 关着</td><td>输密码移除旧扩展、允许新扩展后正常工作，没有要求重启</td></tr>
+</tbody></table></div>
+<p>换装之后：</p>
+<ul><li>扩展记下 <code>only programs of the same team can connect</code>，app 照常连上。</li><li>通知权限还在，不用再允许。</li><li>旧扩展在 <code>systemextensionsctl list</code> 里显示 <code>[terminated waiting to uninstall on reboot]</code>，已经不在运行。</li></ul>
+<p>没做的：开着 SIP 的机器；证书或描述文件到期之后的样子；在真机上让别的程序去连扩展（只有单元测试）。换装之后又让脚本先问终端里的密码、再提示屏幕上的密码框，这一处没有重跑。</p>
+</section>
+
+<section id="follow-ups">
+  <h2>后续项</h2>
+<ul><li><strong>快到期时在菜单里提醒</strong>：到期后 app 和扩展都起不来，那时已经没有东西能提醒。要不要做由用户定。</li><li><strong>开着 SIP 的 Mac</strong>：可能还要给扩展「完全磁盘访问」，没有机器可试。</li></ul>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+<details><summary>展开</summary><div class="details-body">
+<div class="table-wrap"><table><thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead><tbody>
+<tr><td>2026-12-25</td><td>Created as Draft</td><td>装到真机后发现团队其实有开发用的 Endpoint Security 权限，0002 的前提不成立</td></tr>
+<tr><td>2026-12-25</td><td>Accepted，In Progress</td><td>用户批准换成证书签名；没用可选工序，只做了一个小实验确认权限可用</td></tr>
+<tr><td>2026-12-25</td><td>保留临时签名，用 <code>--ad-hoc</code> 明确选择</td><td>虚拟机没登记进团队，没有证书的机器也要能装；不自动退回，免得装上了才发现不是自己要的那种</td></tr>
+<tr><td>2026-12-25</td><td>只做开发签名，不做发布</td><td>用户确认只有开发权限，自己用就够；证书由 Xcode 自动更新，到期前重跑一次安装脚本即可</td></tr>
+<tr><td>2026-12-25</td><td>到期日取证书与描述文件里更早的</td><td>证书到期后还能不能启动没有验证，按最坏的算</td></tr>
+</tbody></table></div>
+</div></details>
+</section>
+
+</main>
+</div>
+</body>
+</html>

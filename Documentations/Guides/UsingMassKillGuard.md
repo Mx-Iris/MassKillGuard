@@ -183,6 +183,22 @@ sudo mass-kill-guard enforce       # 其他信号也拦；observe 改回只记�
 
 `protectedApps` 默认是空的，上面两项只是例子。`path` 要写完整的真实路径，不能是符号链接；`scope` 是 `mainProcess` 或 `allProcesses`，不写就是前者。路径不是以 `/` 开头、不以 `.app` 结尾，或者同一个 App 写了两次，整个文件都算写错。键名写错则不会报错，那一项只是不起作用：改完用 `mass-kill-guard status` 看一眼名单在不在。
 
+## 签名到期之前重装一次
+
+用开发证书签名的版本会到期，证书和描述文件都是一年，以先到的为准。`install.sh` 装完时会说是哪一天。到期之后系统可能不再启动它，**菜单栏图标也会一起消失，不会有任何提醒**，所以要在那天之前重新运行一次 `./install.sh`，不用卸载，也不用再允许扩展。
+
+忘了是哪天，就再看一次：
+
+```sh
+codesign -d --extract-certificates=/tmp/mass-kill-guard-certificate /Applications/MassKillGuard.app
+openssl x509 -inform DER -in /tmp/mass-kill-guard-certificate0 -noout -enddate
+security cms -D -i /Applications/MassKillGuard.app/Contents/embedded.provisionprofile 2> /dev/null | plutil -extract ExpirationDate raw -
+```
+
+加 `--ad-hoc` 编译的是临时签名，不会到期，但要一直关着 SIP（系统完整性保护）。第二条命令报错、说找不到文件，就是这一种。
+
+从一种签名换到另一种，系统当成另一个扩展：安装时会弹密码框移除旧的，之后要在系统设置里再允许一次。设置和日志都在。按了取消，就什么都不变。
+
 ## 卸载
 
 登录在屏幕前，在仓库里运行 `./install.sh --uninstall`。系统会弹密码框，输对之后扩展停用，再删掉 app、命令行、登录项、设置和日志；日志想留着就先把 `/Library/Logs/MassKillGuard` 复制走。
