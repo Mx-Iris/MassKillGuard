@@ -29,7 +29,7 @@ final class MainSplitViewController: XiblessSplitViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let stepAccessory = Self.makeAccessory(containing: stepView)
+        let stepAccessory = Self.makeAccessory(for: Self.makeBottomBar(containing: stepView))
 
         let listItem = NSSplitViewItem(contentListWithViewController: eventListViewController)
         listItem.minimumThickness = 300
@@ -37,7 +37,7 @@ final class MainSplitViewController: XiblessSplitViewController {
         listItem.preferredThicknessFraction = 0.37
         listItem.canCollapse = false
         listItem.titlebarSeparatorStyle = .none
-        listItem.addTopAlignedAccessoryViewController(Self.makeAccessory(containing: guardStatusView))
+        listItem.addTopAlignedAccessoryViewController(Self.makeAccessory(for: Self.makeTopBar(containing: guardStatusView)))
         listItem.addBottomAlignedAccessoryViewController(stepAccessory)
         addSplitViewItem(listItem)
 
@@ -55,13 +55,30 @@ final class MainSplitViewController: XiblessSplitViewController {
         }
     }
 
-    private static func makeAccessory(containing content: NSView) -> NSSplitViewItemAccessoryViewController {
+    private static func makeTopBar(containing content: NSView) -> NSView {
         let view = NSView()
         view.addSubview(content)
         content.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview().inset(16)
             make.top.bottom.equalToSuperview().inset(10)
         }
+        return view
+    }
+
+    /// The events go behind the bars. macOS 26 only puts something between them and
+    /// the bar at the top, so this one brings the same background along.
+    private static func makeBottomBar(containing content: NSView) -> NSView {
+        let view = NSVisualEffectView()
+        view.material = .contentBackground
+        view.blendingMode = .withinWindow
+        let cardView = CardView(content, inset: 12)
+        view.addSubview(cardView)
+        // As far from the edges as the selected row.
+        cardView.snp.makeConstraints { $0.edges.equalToSuperview().inset(10) }
+        return view
+    }
+
+    private static func makeAccessory(for view: NSView) -> NSSplitViewItemAccessoryViewController {
         let accessory = NSSplitViewItemAccessoryViewController()
         accessory.view = view
         // The view has insets of its own.

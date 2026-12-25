@@ -39,13 +39,13 @@ final class CardView: LayerBackedView {
     static let inset: CGFloat = 16
 
     /// - Parameter content: Decides how high the card is.
-    init(_ content: NSView) {
+    init(_ content: NSView, inset: CGFloat = CardView.inset) {
         super.init(frame: .zero)
         backgroundColor = .quaternarySystemFill
         cornerRadius = 14
         cornerCurve = .continuous
         addSubview(content)
-        content.snp.makeConstraints { $0.edges.equalToSuperview().inset(Self.inset) }
+        content.snp.makeConstraints { $0.edges.equalToSuperview().inset(inset) }
     }
 
     @available(*, unavailable)

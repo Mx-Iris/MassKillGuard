@@ -138,12 +138,12 @@ public final class SetupModel {
     }
 
     private var notificationStep: Step {
-        var step = Step(kind: .notifications, title: "Allow notifications (optional)", progress: .pending)
+        var step = Step(kind: .notifications, title: "Allow notifications", progress: .pending)
         switch notificationPermission {
         case .unknown:
             break
         case .undecided:
-            step.explanation = "They tell you what was stopped, and who tried it."
+            step.explanation = "Optional. They tell you what was stopped."
             step.action = .requestNotifications
         case .allowed:
             step.progress = .done

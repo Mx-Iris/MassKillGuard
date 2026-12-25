@@ -365,7 +365,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <text x="30" y="60">MassKillGuard is not protecting this Mac</text>
     <rect class="box-added" x="25" y="74" width="950" height="34" rx="6"/><text x="37" y="96">1 ✓ Install the extension</text>
     <rect class="box-added" x="25" y="114" width="950" height="34" rx="6"/><text x="37" y="136">2 … Allow it in System Settings</text><text x="730" y="136">[Open System Settings]</text>
-    <rect class="box-added" x="25" y="154" width="950" height="34" rx="6"/><text x="37" y="176">3 ○ Allow notifications (optional)</text><text x="730" y="176">[Allow…]</text>
+    <rect class="box-added" x="25" y="154" width="950" height="34" rx="6"/><text x="37" y="176">3 ○ Allow notifications</text><text x="730" y="176">[Allow…]</text>
     <text x="420" y="220">[Show Recorded Events]</text>
   </svg>
   </div>
@@ -772,7 +772,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>35 条，最近一条：实现完成，待用户看过后收尾</summary>
+    <summary>36 条，最近一条：列表底部的「允许通知」自带不透明的底，做成一张卡片</summary>
     <div class="details-body">
     <div class="table-wrap">
     <table>
@@ -813,6 +813,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <tr><td class="numeric">2026-12-25</td><td>登录项由 app 的隐藏参数 <code>--login-item</code> 取消</td><td>只有 app 自己能取消它；放在输过密码之后，用户取消卸载时登录项才不会先没了</td></tr>
         <tr><td class="numeric">2026-12-25</td><td>本机进程不停地问状态又不收答复，不防</td><td>属于故意破坏，不在防护范围内；最坏是扩展被系统结束，几秒后自己起来</td></tr>
         <tr><td class="numeric">2026-12-25</td><td>实现完成，待用户看过后收尾</td><td>能自动检查的都通过；剩下的要用户在虚拟机屏幕上输密码</td></tr>
+        <tr><td class="numeric">2026-12-25</td><td>列表底部的「允许通知」自带不透明的底，做成一张卡片</td><td>用户试用时发现记录的字从它下面透出来；macOS 26 只给顶部的附件铺底，不能靠系统</td></tr>
       </tbody>
     </table>
     </div>

@@ -188,6 +188,14 @@ app 每次启动都会检查扩展在不在，不在就装。不记下「用户�
 - 没关 SIP 的机器上，扩展可能要用户另外给「完全磁盘访问」才能用 Endpoint Security，引导里要多一步（待核实）。
 - bundle identifier 现在用的就是正式的，不用改。
 
+## 界面
+
+### 21. 列表底部的附件要自己铺底
+
+记录列表从上下两条附件（`NSSplitViewItemAccessoryViewController`）后面滚过。macOS 26.6.2 上，AppKit 只在列表顶边生成衬底（`NSScrollPocket`），底边没有，尽管两条附件的写法相同、`preferredScrollEdgeEffectStyle` 都是 `.soft`；底边的 `contentInsets` 倒是算对了。所以底部那条自带一层 `NSVisualEffectView`，用的是系统给顶部铺底的同一种材质（`.contentBackground`、`.withinWindow`）。
+
+`InterfaceRenderer.checkBottomBar()` 守着这件事：列表滚到两个相差半行的位置，底部那条画出来必须逐像素相同。顶部那条的底是系统画的，不在检查范围内。
+
 ## 文件归属
 
 扩展与命令行的可执行文件、配置、放行与暂停文件，都只有 root 能写。放行文件用「谁删掉谁拿到」来保证只用一次。放行和暂停都记下开始和结束两个时刻：只记结束的话，时钟往回拨会让过期的又生效。
