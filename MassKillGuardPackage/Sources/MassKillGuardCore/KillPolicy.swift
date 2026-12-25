@@ -102,6 +102,12 @@ public struct KillPolicy: Codable, Equatable, Sendable {
 
     /// Describes a process as a target.
     ///
+    /// An app is known by the place of its executable, and also by the place that its
+    /// first argument tells. That is where it was started: when an update moves the
+    /// old app away while it is open and puts the new one there, the system tells the
+    /// place to which it was moved. A process can write anything into its arguments,
+    /// but all it gets from that is protection for itself.
+    ///
     /// - Parameter sender: The executable of the process that wants to end it, if
     ///   that is known. The main process of a protected app may end the others.
     public func target(
@@ -126,12 +132,14 @@ public struct KillPolicy: Codable, Equatable, Sendable {
         let command = [programName].compactMap(\.self) + arguments.dropFirst()
         let program = ProgramIdentity(executablePath: executablePath)
         let isProtectedCommand = protectedCommands.contains { !$0.isEmpty && command.starts(with: $0) }
+        let startPath = arguments.first.map { FilePath($0) }.flatMap { $0.isAbsolute && $0 != executablePath ? $0 : nil }
+        let protectedApp = protectedAppIndex.app(protecting: executablePath, from: sender)
+            ?? startPath.flatMap { protectedAppIndex.app(protecting: $0, from: sender) }
         return KillTarget(
             process: process,
             program: program,
             agentSession: isAgent ? herdrPane.map(AgentSession.pane) ?? .process(process) : nil,
-            protection: protectedAppIndex.app(protecting: executablePath, from: sender).map { ProgramIdentity($0) }
-                ?? (isProtectedCommand ? program : nil)
+            protection: protectedApp.map { ProgramIdentity($0) } ?? (isProtectedCommand ? program : nil)
         )
     }
 

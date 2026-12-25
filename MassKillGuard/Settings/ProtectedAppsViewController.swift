@@ -31,7 +31,7 @@ final class ProtectedAppsViewController: XiblessViewController<NSView>, NSTableV
         let titleLabel = NSTextField(labelWithString: "Protected Apps")
         titleLabel.font = .preferredFont(forTextStyle: .headline)
         let captionLabel = NSTextField(
-            wrappingLabelWithString: "No command can end these, not even one at a time. You still can."
+            wrappingLabelWithString: "What is sent to end one of these is stopped. You can still quit them."
         )
         captionLabel.textColor = .secondaryLabelColor
         captionLabel.isSelectable = false
@@ -131,7 +131,7 @@ final class ProtectedAppsViewController: XiblessViewController<NSView>, NSTableV
         var configuration = NSOpenPanel.Configuration.application()
         configuration.allowsMultipleSelection = true
         configuration.prompt = "Add"
-        configuration.message = "Choose the apps that no command may end."
+        configuration.message = "Choose the apps to protect."
         let panel = configuration.makePanel()
         Task {
             if await panel.beginSheetModal(for: window) == .OK {
@@ -356,7 +356,7 @@ private final class ProtectedAppTableView: TableView, @unchecked Sendable {
 
 // MARK: - A row
 
-/// An app in the list: its icon, its name, why it is not protected if it is not, and
+/// An app in the list: its icon, its name, why it is not or may not be protected, and
 /// which of its processes are.
 final class ProtectedAppCellView: NSTableCellView {
     private static let scopes: [ProtectedApp.Scope] = [.mainProcess, .allProcesses]

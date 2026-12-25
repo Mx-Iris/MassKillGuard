@@ -277,7 +277,9 @@ public final class SettingsModel {
     /// each of them on the disk every time.
     public var protectedAppRows: [ProtectedAppRow] {
         let appliedPaths = Set(currentConfiguration?.policy.protectedApps.map(\.canonicalPath) ?? [])
-        return protectedApps.map { ProtectedAppRow($0, isApplied: appliedPaths.contains($0.canonicalPath)) }
+        return protectedApps.map { app in
+            ProtectedAppRow(app, isApplied: appliedPaths.contains(app.canonicalPath), place: ProtectedAppPlace(of: app))
+        }
     }
 
     /// Adds the apps that the user has chosen. One that is in the list already keeps

@@ -73,7 +73,7 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 
 菜单里选 `Allow Next Mass Kill…`，输密码，60 秒内执行那条命令。只放行一次，受保护的 App 也包括在内。
 
-拿不准会命中谁，先看：`mass-kill-guard check pkill -f cat -u me -n`。它在匹配词后面发现像选项的东西时会提醒。
+拿不准会命中谁，先看：`mass-kill-guard check pkill -f cat -u me -n`。会被拦时，它还说明原因：碰到了哪个受保护的程序，或者程序、agent 会话太多。它在匹配词后面发现像选项的东西时会提醒。
 
 要连着清理很多次，用 `Pause`，可选 15 分钟、30 分钟、1 小时。到点自动恢复，`Resume` 可以提前结束，不用密码。暂停期间不会用掉已经给出的放行。没有「永久关闭」；真要长期停用，就在系统设置里关掉扩展（app 不会再去打开它），或者移除扩展。
 
@@ -101,7 +101,7 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 
 ## 保护指定的 App
 
-在设置窗口的 `Protected Apps` 里列出不许误杀的 App。哪怕只杀它一个，用 `pkill`、`killall` 还是 `kill`，都会拦下并通知，和 `Other signals` 选什么无关。名单默认是空的。
+在设置窗口的 `Protected Apps` 里列出不许误杀的 App。哪怕只杀它一个，用 `pkill`、`killall` 还是 `kill`，都会拦下并通知，和 `Other signals` 选什么无关；只有[很少用来结束程序的信号](#它拦不住什么)不管。名单默认是空的。
 
 1. 点 `Add…` 选 App，可以一次选几个；也可以从访达直接拖进列表。
 2. 在右边选保护范围。
@@ -122,17 +122,31 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 
 守卫按位置认 App，不按名字：同一个 App 的另一份拷贝、正在调试的那份，都不受保护。只有一种例外：下载后没移动过就打开的 App，系统会从一个临时位置运行它，看不出原来在哪，这时按名字认，同名的另一份也会被护住。
 
-列表里的 App 下面出现一行小字，说明它现在没有受到保护：
+列表里的 App 下面出现一行小字，说明它现在没有受到保护，或者可能护不住：
 
 | 小字 | 怎么办 |
 |---|---|
 | `Not at … any more` | App 被移走或删掉了，图标变成问号。放回原处就自动恢复；换了地方就移除它，再添加一次 |
 | `Not protected, because … is not its real path. Add it again.` | 路径写成了符号链接，例如直接在配置文件里写 `/Applications/Safari.app`。用 `Add…` 再选一次这个 App，会换成真实位置 |
 | `Not protected until you apply this.` | 刚加进名单，还没生效。点 `Apply…` 并输密码 |
-| `Not protected: it starts with a script.` | App 的主程序是脚本，运行起来的进程通常是 `/bin/sh` 之类，认不出是它。不能指望护得住，可以移除 |
+| `It starts with a script, so it may not be protected.` | App 的主程序是脚本，可能护不住：脚本一直运行，进程就是 `/bin/sh` 之类，认不出是它；脚本换成包里的程序继续运行，就护得住。加进去、`Apply…` 之后自己试一次，办法见[下面](#试一下护不护得住) |
 | `Not protected: iPhone apps run from another place.` | 在 Mac 上运行的 iPhone App，还不清楚它的进程从哪里运行。没有办法保护，可以移除 |
 
 小字太长会截断，鼠标停在上面能看到全文；停在这一行的其他地方能看到 App 的完整路径。
+
+「主程序是脚本」这一行只对放在 `/Applications`、`/System` 或某个用户的 `~/Applications` 里的 App 显示。放在别处的不去打开它的文件，免得每次打开设置窗口都可能弹出文件夹授权框，或者在网络卷上卡住；所以没有这行小字不等于一定护得住。
+
+**App 开着时被换成新版**，例如 `brew upgrade --cask` 把旧的移走、原处放一份新的：还在运行的旧进程照样受保护。选了 `All processes` 时，这个旧的主进程结束自己的辅助进程也可能被拦，重新打开 App 就恢复正常。
+
+### 试一下护不护得住
+
+打开 App，在终端里看名单有没有认出它，这条命令不会真的结束任何东西：
+
+```sh
+mass-kill-guard check killall <名字>
+```
+
+`<名字>` 是「活动监视器」里显示的进程名。出现 `would be denied`，下一行是 `because this is protected: …` 加上这个 App 的路径，就护得住。`would be allowed` 要看命中了几个：一个都没有（`ends 0 processes`）是名字不对，命中了它却放行，就护不住。
 
 ## 界面坏了时用命令行
 
@@ -140,11 +154,12 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 
 ```sh
 mass-kill-guard status             # 在不在运行、保护了哪些 App、暂停到几点、配置有没有写错
+mass-kill-guard check killall node  # 会命中谁、拦不拦、为什么，不真的执行
 mass-kill-guard log --json         # 每次记录的全部细节
 sudo mass-kill-guard allow         # 放行一次，--for 300 可以改时长
 sudo mass-kill-guard pause         # 暂停 15 分钟，--for 最长 3600 秒
 sudo mass-kill-guard resume
-sudo mass-kill-guard enforce       # 其他信号也拦；observe 改回只记录
+sudo mass-kill-guard enforce       # 其他信号也拦；observe 改回只记录，发给受保护的程序的照样拦
 ```
 
 也可以直接改 `/Library/Application Support/MassKillGuard/Configuration.json`，保存后立即生效。写错了就用默认值，直到改对为止；这期间设置窗口不让改，免得盖掉你的内容。缺的项用默认值：
@@ -179,7 +194,10 @@ sudo mass-kill-guard enforce       # 其他信号也拦；observe 改回只记�
 ## 它拦不住什么
 
 - 只杀错一个进程，而它不在 `Protected Apps` 或 `Never end` 里。怕误杀哪个 App，就把它加进名单。
-- 结束 iPhone App，或者主程序是脚本的 App：加进名单也护不住，列表和 `mass-kill-guard status` 会注明。
+- 用别的信号结束的。守卫只看 6 种信号：`HUP`、`INT`、`QUIT`、`ABRT`、`KILL`、`TERM`，也就是平时用来结束程序的那些，`kill` 不写信号就是 `TERM`。`kill -SEGV`、`kill -USR1` 之类一律放过，受保护的 App 也一样：程序常拿这些信号当通知用，拦了会让正常的通信失败。
+- 结束 iPhone App：加进名单也护不住，列表和 `mass-kill-guard status` 会注明。
+- 结束主程序是脚本的 App：可能护不住，同样会注明，自己[试一下](#试一下护不护得住)。
+- 启动后换成 App 包外面的程序来运行的 App：护不住，窗口也看不出来。拿不准就加进去后用 `mass-kill-guard check killall <名字>` 试。
 - 正常退出受保护的 App，例如 `osascript -e 'quit app "Xcode"'`：没有信号可拦，App 会先提示保存。
 - 用 `launchctl` 停掉的，例如 `launchctl kill`、`launchctl bootout`：信号由系统的 `launchd` 发，看不出是谁要求的。
 - 故意绕过的：每隔一秒多杀一个，或者分散到许多不相干的来源。

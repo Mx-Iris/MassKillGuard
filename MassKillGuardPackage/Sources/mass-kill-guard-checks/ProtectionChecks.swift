@@ -118,7 +118,8 @@ let protectionChecks: [Check] = [
         try expectRefused("/bin/kill -9 \(main)")
         try expect(isRunning(main), "the app has ended")
         try expectIsAbout(app, guardian.events(atLeast: 1).first)
-        try expect(guardian.command("status").output.contains("signals: observing"), "the mode has changed")
+        let status = try guardian.command("status").output
+        try expect(status.contains("signals: observing, except to what is protected\n"), "status says \(status)")
     },
     Check(name: "protection: the helpers of an app can be ended, unless all of it is protected") { program in
         let app = try SampleApp()
@@ -283,6 +284,40 @@ let protectionChecks: [Check] = [
         try expectIsAbout(app, events.first { $0["outcome"] as? String == "stopped" })
         let recorded = events.first { $0["outcome"] as? String == "observed" }?["programs"] as? [String: Int] ?? [:]
         try expect(recorded.count == 8 && recorded[app.path] == nil, "recorded programs: \(recorded)")
+    },
+    Check(name: "protection: an app that was replaced while it is open is still protected") { program in
+        let app = try SampleApp()
+        defer { app.end() }
+        let main = try app.start(.main)
+        // It runs from another place after this, where `end` does not look.
+        defer { kill(main, SIGUSR1) }
+        let guardian = try Guard(program: program, policy: app.protectingPolicy())
+        let earlierPath = "\(workspace.path)/Earlier \(app.mark).app"
+        defer { try? FileManager.default.removeItem(atPath: earlierPath) }
+        try FileManager.default.moveItem(atPath: app.path, toPath: earlierPath)
+        try FileManager.default.copyItem(atPath: earlierPath, toPath: app.path)
+        let path = try ProcessIdentifier(rawValue: main).executablePath().string
+        try expect(path.hasPrefix(earlierPath + "/"), "the system tells \(path) for the old process")
+
+        try expectRefused("kill \(main)")
+        try expect(run("/usr/bin/killall", app.programName(.main)).wasKilled, "killall was not stopped")
+        try expect(isRunning(main), "the app has ended")
+        let events = try guardian.events(atLeast: 2)
+        try expectEqual(outcomes(of: events), ["stopped", "stopped"], "the log")
+        for event in events {
+            try expectEqual(event["reason"] as? String, "protectedProgram(\(app.path))", "the reason in the log")
+        }
+    },
+    Check(name: "protection: check says which app a command would be denied for") { program in
+        let app = try SampleApp()
+        defer { app.end() }
+        let main = try app.start(.main)
+        let guardian = try Guard(program: program, policy: app.protectingPolicy())
+        // Everything after the name of the tool belongs to its command.
+        let output = try run(program, "check", "--root", guardian.root.path, "killall", app.programName(.main)).output
+        let lines = "would be denied: ends 1 processes of 1 programs\nbecause this is protected: \(app.path)\n"
+        try expect(output.hasPrefix(lines), "check says \(output)")
+        try expect(isRunning(main), "check has ended the app")
     },
     Check(name: "protection: status lists the protected apps") { program in
         let (first, second) = try (SampleApp(), SampleApp())

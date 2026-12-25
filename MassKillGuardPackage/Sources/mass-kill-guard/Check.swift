@@ -48,7 +48,13 @@ struct Check: ParsableCommand {
         }
         let programs = Dictionary(grouping: plan.targets, by: \.program).sorted { ($1.value.count, $0.key.description) < ($0.value.count, $1.key.description) }
         let summary = "ends \(plan.targets.count) processes of \(programs.count) programs"
-        print(plan.verdict == .allow ? "would be allowed: \(summary)" : "would be denied: \(summary)")
+        switch plan.verdict {
+        case .allow:
+            print("would be allowed: \(summary)")
+        case .deny(let reason):
+            print("would be denied: \(summary)")
+            print(VerdictText.explanation(of: reason, under: policy))
+        }
         for (program, targets) in programs.prefix(20) {
             print("  \(targets.count)\t\(program)")
         }

@@ -314,10 +314,10 @@ struct InterfaceRenderer {
         ) { _ in }
     }
 
-    /// - Parameter availableHeight: How high the window may be. There is no limit
-    ///   otherwise, so that the pictures do not depend on the screen.
+    /// - Parameter screen: What the window has to fit. Nothing limits it otherwise, so
+    ///   that the pictures do not depend on the real screen.
     private static func makeSettingsWindowController(
-        for scene: SettingsScene, availableHeight: CGFloat = .greatestFiniteMagnitude
+        for scene: SettingsScene, screen: SettingsWindowPlacement.Screen? = nil
     ) -> (controller: SettingsWindowController, settingsModel: SettingsModel) {
         let models = Models()
         models.guardModel.show(scene.status)
@@ -330,7 +330,7 @@ struct InterfaceRenderer {
         models.guardModel.show(scene.laterStatus ?? scene.status, pendingRequest: scene.pendingRequest)
         let controller = SettingsWindowController(settingsModel: settingsModel, actions: SettingsViewController.Actions(
             showSetup: {}, showFile: {}, setOpensAtLogin: { _ in }, openLoginItemSettings: {}, removeExtension: {}
-        )) { _ in availableHeight }
+        )) { _ in screen }
         return (controller, settingsModel)
     }
 
@@ -601,14 +601,17 @@ struct InterfaceRenderer {
         let scenes = Self.settingsScenes.filter { ["unchanged", "changed-elsewhere", "not-running"].contains($0.name) }
         for scene in scenes {
             for smallHeight in [420, nil] as [CGFloat?] {
-                let availableHeight = smallHeight ?? .greatestFiniteMagnitude
-                let controller = Self.makeSettingsWindowController(for: scene, availableHeight: availableHeight).controller
+                let screen = smallHeight.map { height in
+                    let frame = NSRect(x: 0, y: 0, width: 1280, height: height)
+                    return SettingsWindowPlacement.Screen(frame: frame, visibleFrame: frame)
+                }
+                let controller = Self.makeSettingsWindowController(for: scene, screen: screen).controller
                 guard let window = controller.window,
                       let viewController = controller.contentViewController as? SettingsViewController else {
                     throw RenderingError(errorDescription: "There is no settings window.")
                 }
                 window.layoutIfNeeded()
-                try check(viewController, in: window, named: scene.name, availableHeight: availableHeight)
+                try check(viewController, in: window, named: scene.name, availableHeight: smallHeight ?? .greatestFiniteMagnitude)
             }
         }
     }
@@ -640,7 +643,10 @@ struct InterfaceRenderer {
         }
         // What the window lacks is all there is to scroll.
         guard abs(hiddenHeight - (fullHeight - viewController.view.frame.height)) < 1 else {
-            throw RenderingError(errorDescription: "In the settings window “\(name)” \(hiddenHeight) points can be scrolled.")
+            throw RenderingError(errorDescription: """
+            In the settings window “\(name)” \(hiddenHeight) points can be scrolled. It needs \(fullHeight) points and shows \
+            \(viewController.view.frame.height).
+            """)
         }
         var end = clipView.bounds
         end.origin.y = documentView.frame.height
@@ -649,11 +655,21 @@ struct InterfaceRenderer {
         window.layoutIfNeeded()
         // The document begins at its bottom, unlike the view around it.
         guard abs(documentView.visibleRect.minY - documentView.bounds.minY) < 1 else {
-            throw RenderingError(errorDescription: "The settings window “\(name)” does not scroll to its end.")
+            throw RenderingError(errorDescription: """
+            The settings window “\(name)” does not scroll to its end. It shows \(documentView.visibleRect) of \(documentView.bounds).
+            """)
         }
-        let button = viewController.applyButton
-        guard button.isHiddenOrHasHiddenAncestor || button.visibleRect == button.bounds else {
-            throw RenderingError(errorDescription: "The settings window “\(name)” does not show how to apply them.")
+        // Compares where the button is, and not its `visibleRect`: since macOS 14 that can
+        // be larger than the bounds of a view, because views do not clip any more.
+        let (view, button) = (viewController.view, viewController.applyButton)
+        let buttonFrame = button.convert(button.bounds, to: view)
+        let scrollingFrame = scrollView.convert(scrollView.bounds, to: view)
+        guard button.isHiddenOrHasHiddenAncestor
+            || !buttonFrame.isEmpty && view.bounds.contains(buttonFrame) && !scrollingFrame.intersects(buttonFrame) else {
+            throw RenderingError(errorDescription: """
+            The settings window “\(name)” does not show how to apply them. The window is \(window.frame.height) points high, the \
+            button is at \(buttonFrame) in \(view.bounds), and what scrolls is at \(scrollingFrame).
+            """)
         }
     }
 

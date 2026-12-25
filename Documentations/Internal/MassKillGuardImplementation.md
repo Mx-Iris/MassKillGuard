@@ -83,6 +83,8 @@ MassKillGuardPackage/
 
 系统按路径重新查文件，升级或删除之后就查不到了，进程却还在。这时用 `argv[0]` 顶上，不能丢掉：`herdr`、`claude` 都会在运行中升级。
 
+路径读得到时也可能不是原来那个：整个 App 被移走、原处换了新版（`brew upgrade --cask`、手动 `mv`），旧进程的路径就跟着变成移走后的位置，和名单对不上。所以判断 App 受不受保护时，可执行文件的路径之外再看一次 `argv[0]`：系统启动 App 时，它就是启动那一刻的完整路径。细节见第 25 条。
+
 ### 10. 系统服务的范围不能写成整个 `/System`
 
 `tclsh` 实际运行的是 `/System/Library/Frameworks/Tcl.framework` 里的程序，Ruby、JavaScript 也一样，「终端」在 `/System/Applications`。它们听人指挥，不能算系统服务，见 `SystemServiceTests`。
@@ -107,7 +109,7 @@ MassKillGuardPackage/
 
 ### 23. 受保护的不看信号模式
 
-`signalMode` 默认只记录，是因为「几个算太多」只是个数字，可能误判正常操作，要先观察。受保护的是用户点了名的，不存在误判，所以 `SignalGuard` 一律拒绝，日志结果也是 `stopped`，不是 `observed`。「暂停」与「放行一次」在只记录时同样对它生效，先后也不变：先看暂停，再用掉放行。
+`signalMode` 默认只记录，是因为「几个算太多」只是个数字，可能误判正常操作，要先观察。受保护的是用户点了名的，不存在误判，所以 `SignalGuard` 一律拒绝，日志结果也是 `stopped`，不是 `observed`。前提是信号在 `DeadlySignal.numbers` 的 6 种之内，别的信号对受保护的也不看：程序拿它们当通知用。「暂停」与「放行一次」在只记录时同样对它生效，先后也不变：先看暂停，再用掉放行。
 
 同一个来源因此可能同时有两串信号：受保护的被拦，其余的只记录，或者因为太多也被拦。`SignalBursts` 除了按「来源加结果」（第 11 条），还按「是不是因为受保护」分开攒，日志里是两条，程序清单各记各的。并在一起的话，「它还在运行」这句话对清单里别的程序就不成立。
 
@@ -120,7 +122,7 @@ MassKillGuardPackage/
 
 后一种由 `ProtectedAppIndex.app(protecting:from:)` 和「谁护住目标」一起判断，不能拆成两步。它从最里层的 App 往外找，发送者必须是**护住目标的那个 App** 的主进程：名单里同时有 Xcode 和它包里的「模拟器」时，Xcode 结束模拟器仍被拦。目标是 `protectedCommands` 里的命令时，同在一个 App 里也不放过。
 
-名单按路径建成索引，每个可执行文件只规范化一次。`pkill` 可能命中几百个进程，所以 `KillPlan` 整条命令只建一次；信号层每个信号建一次。
+名单按路径建成索引，每条要查的路径只规范化一次。`pkill` 可能命中几百个进程，所以 `KillPlan` 整条命令只建一次；信号层每个信号建一次。
 
 ## 密码与请求
 
@@ -235,12 +237,18 @@ app 每次启动都会检查扩展在不在，不在就装。不记下「用户�
 
 **从临时位置运行的 App 按名字认。** 下载后没有移动过就打开的 App，实测系统从 `/private/var/folders/<两段>/T/AppTranslocation/<UUID>/d/<名字>.app/Contents/MacOS/<名字>` 运行它（App Translocation，防止 App 读到旁边被人放进去的文件），名单里存的却是原位置。原位置从这个路径里看不出来，相同的只有 App 的文件名，所以路径在这个位置里时，与名单里同名的 App 当成同一个。同名的另一份也会被护住，宁可多护。只认系统的这个位置，别处叫 `AppTranslocation` 的目录不算。
 
-**在原处也可能护不住**，由 `ProtectedAppPlace` 认出来，窗口与 `status` 都会说明：
+**目标还按 `argv[0]` 认一次**（`KillPolicy.target`），为的是第 9 条里开着时被换掉的 App。可执行文件的路径优先，它护不住时才看 `argv[0]`，而且只看绝对路径，范围与「谁发的」的规则照旧。进程能随意改自己的 `argv[0]`，但只会让自己多受保护。
 
-- 主程序以 `#!` 开头：进程的可执行文件是 `/bin/sh` 这类解释器，不在 App 里。
+发送者只按可执行文件认，**不能也看它的 `argv[0]`**：谁都能用 `exec -a` 冒充 App 的主进程，去结束它的辅助进程。代价是 App 开着时被换掉之后，旧的主进程不再算「自己」，选了 `All processes` 时，它结束自己的辅助进程会被拦，直到重新打开。
+
+**在原处也可能护不住**，由 `ProtectedAppPlace` 认出来（`doubtful`），窗口与 `status` 都会说明：
+
+- 主程序以 `#!` 开头：脚本运行期间，进程的可执行文件是 `/bin/sh` 这类解释器，不在 App 里。但脚本可以 `exec` 同目录里的真程序，那样就护得住；选 `All processes` 时，包里的其他程序也护得住。所以只说「可能」，不下定论。
 - 在 Mac 上运行的 iPhone App（包里只有 `Wrapper`）：进程从哪里运行没有实测过，所以规则里不猜它的位置，只说护不住。
 
-读不到 `Info.plist`、没有权限这类说不清的情况，一律不说。
+读不到 `Info.plist`、没有权限这类说不清的情况，一律不说。启动后 `exec` 包外程序的 App 也认不出来，使用指南写了怎么自己试。
+
+**只在 `/Applications`、`/System` 和任何用户的 `~/Applications` 里才打开 App 的文件**（`ProtectedAppPlace.usualFolders`），判断脚本要读 `Info.plist` 和主程序的开头。名单每次显示都要查一遍，而在 `~/Downloads`、`~/Desktop`、`~/Documents` 里打开文件可能弹出系统的授权框，在网络卷上可能卡住主线程。别处的一律当作说不清。iPhone App 只用 `stat` 就认得出，不受这个限制。比较时用规范化的路径，否则 `/System/Volumes/Data/Users/…/Downloads` 会被当成在 `/System` 里。
 
 ### 26. 受保护的 App 名单
 
@@ -257,7 +265,11 @@ app 每次启动都会检查扩展在不在，不在就装。不记下「用户�
 窗口和内容一样高，不能手动改大小；比屏幕可用高度还高时停在可用高度，上面几张卡片在里面滚动。`Apply…` 那一行和它下面的卡片在滚动区域之外，始终看得见。
 
 - 滚动视图说不出自己的内容有多高，所以窗口高度由 `SettingsViewController.fullSize` 把上下两部分各自的高度加起来，不能直接问 `view.fittingSize`。
-- 可用高度从外面传进来：`InterfaceRenderer` 传「不限」，图片才不会随屏幕变；它的 `checkSettingsWindowHeight()` 再传一个很小的高度，检查窗口不超过它、内容能滚到底。
+- 高度与位置由 `SettingsWindowPlacement` 算，它不碰真实的屏幕，有单元测试。
+- **按标题栏所在的屏幕算，不能用 `window.screen`。** 后者看窗口的大半在哪块屏幕，而那会随窗口高度变：在一高一低两块屏幕的交界处，窗口会来回变高变矮。改高度不动顶边，所以标题栏在哪块屏幕是稳定的。标题栏不在任何屏幕上时才退回 `window.screen`。
+- 系统只在窗口的大半换了屏幕时发通知，那时标题栏可能还没过去，所以窗口移动时也要看标题栏换了屏幕没有。`fitWindow()` 自己改窗口也会引出这些通知，进行中收到的一律忽略。
+- 要适应哪块屏幕从外面传进来：`InterfaceRenderer` 传「没有」，表示不限，图片才不会随屏幕变；它的 `checkSettingsWindowHeight()` 再传一块很矮的，检查窗口不超过它、内容能滚到底、`Apply…` 那一行仍在滚动区域之外。
+- 检查一个视图有没有露出来，要比它的位置，不能要求 `visibleRect` 等于 `bounds`：macOS 14 起视图默认不裁切，`visibleRect` 可以比 `bounds` 大。
 
 ## 文件归属
 

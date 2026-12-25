@@ -9,11 +9,11 @@ Stops commands that would end a large part of what is running on a Mac.
 MassKillGuard is an app in the menu bar with a system extension. The extension does the work, also when the app is not open, and stops such commands in two ways:
 
 - **`pkill` and `killall`** are looked at before they start. The guard works out whom they would end, by the same rules as the tools themselves. When that is too much they do not start, and nobody ends.
-- **Every other signal** is looked at when it is sent, whoever sends it: a loop with `kill`, `xargs`, a script in any language, `kill -1`. Once one source has gone too far, the rest is spared.
+- **Every other signal that is sent to end something** is looked at one by one, whoever sends it: a loop with `kill`, `xargs`, a script in any language, `kill -1`. Once one source has gone too far, the rest is spared. These signals are HUP, INT, QUIT, ABRT, KILL and TERM; all others are left alone, because programs use them to talk to each other.
 
 Too much means five different programs, two conversations with coding agents, or the server of [herdr](https://herdr.dev). A hundred processes of the same program are fine, and so is ending what one has started oneself.
 
-You can also list apps that no command may end, not even one at a time. Quitting them yourself, in the Dock or in Activity Monitor for instance, works as before.
+You can also list apps to protect. What is sent to end one of these is stopped, even when it is the only one. Quitting them yourself, in the Dock or in Activity Monitor for instance, works as before.
 
 The app shows what was stopped and why. To let a mass kill go ahead, to pause the guard or to change its settings, somebody has to enter the password of an administrator, so an agent cannot do any of that by itself.
 
@@ -62,14 +62,14 @@ Everything also works in a terminal, for instance when the app does not:
 
 | Command | What it does |
 |---|---|
-| `mass-kill-guard check pkill -f cat` | Shows whom a command would end, without running it |
+| `mass-kill-guard check pkill -f cat` | Shows whom a command would end and whether, and why, it would be stopped, without running it |
 | `mass-kill-guard status` | Shows whether the guard runs, which apps are protected, and what it did in the last 7 days |
 | `mass-kill-guard log` | Shows the latest mass kills; `--json` with every detail |
-| `sudo mass-kill-guard allow` | Lets the next mass kill within 60 seconds go ahead |
-| `sudo mass-kill-guard pause` | Stops nothing for 15 minutes and only records it; `--for` takes up to 3600 seconds |
+| `sudo mass-kill-guard allow` | Lets the next kill that would be stopped within 60 seconds go ahead, even of something protected |
+| `sudo mass-kill-guard pause` | Stops nothing for 15 minutes, not even kills of what is protected, and only records it; `--for` takes up to 3600 seconds |
 | `sudo mass-kill-guard resume` | Ends a pause early |
 | `sudo mass-kill-guard enforce` | Stops other signals too |
-| `sudo mass-kill-guard observe` | Goes back to only recording them |
+| `sudo mass-kill-guard observe` | Goes back to only recording them, except to what is protected |
 
 A command that was stopped only shows `Killed: 9`, or `Operation not permitted` for a signal. A notification tells what it was and how to allow it.
 

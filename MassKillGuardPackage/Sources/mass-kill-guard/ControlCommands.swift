@@ -6,7 +6,9 @@ import MassKillGuardInterface
 
 /// Lets the next mass kill happen.
 struct Allow: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Lets one mass kill go ahead. Needs root.")
+    static let configuration = CommandConfiguration(
+        abstract: "Lets the next kill that would be stopped go ahead, even of something protected. Needs root."
+    )
 
     @OptionGroup var common: CommonOptions
 
@@ -22,14 +24,14 @@ struct Allow: ParsableCommand {
     func run() throws {
         try NeedsRoot.check()
         try Pass(url: common.paths.pass).grant(until: Date(timeIntervalSinceNow: Double(seconds)))
-        print("the next mass kill within \(seconds) seconds goes ahead")
+        print("the next kill within \(seconds) seconds that would be stopped goes ahead, even of something protected")
     }
 }
 
 /// Stops nothing for a while.
 struct PauseCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "pause", abstract: "Stops nothing for a while, and only writes it down. Needs root."
+        commandName: "pause", abstract: "Stops nothing for a while, not even kills of what is protected. Needs root."
     )
 
     @OptionGroup var common: CommonOptions
@@ -47,7 +49,7 @@ struct PauseCommand: ParsableCommand {
         try NeedsRoot.check()
         let end = Date(timeIntervalSinceNow: Double(seconds))
         try Pause(url: common.paths.pause).begin(until: end)
-        print("nothing is stopped until \(end.formatted(date: .omitted, time: .standard))")
+        print("nothing is stopped until \(end.formatted(date: .omitted, time: .standard)), not even kills of what is protected")
     }
 }
 
@@ -64,6 +66,17 @@ struct ResumeCommand: ParsableCommand {
     }
 }
 
+extension GuardConfiguration.SignalMode {
+    /// What becomes of signals, in a few words. The scripts and checks look for the
+    /// first one.
+    fileprivate var statusText: String {
+        switch self {
+        case .enforce: "enforcing"
+        case .observe: "observing, except to what is protected"
+        }
+    }
+}
+
 /// Starts to stop signals.
 struct Enforce: ParsableCommand {
     static let configuration = CommandConfiguration(
@@ -75,14 +88,14 @@ struct Enforce: ParsableCommand {
     func run() throws {
         try NeedsRoot.check()
         try ConfigurationStore(url: common.paths.configuration).update { $0.signalMode = .enforce }
-        print("signals: enforcing")
+        print("signals: \(GuardConfiguration.SignalMode.enforce.statusText)")
     }
 }
 
 /// Goes back to only writing signals down.
 struct Observe: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Only writes down which signals would be stopped. Needs root."
+        abstract: "Only writes signals down, except to what is protected. Needs root."
     )
 
     @OptionGroup var common: CommonOptions
@@ -90,7 +103,7 @@ struct Observe: ParsableCommand {
     func run() throws {
         try NeedsRoot.check()
         try ConfigurationStore(url: common.paths.configuration).update { $0.signalMode = .observe }
-        print("signals: observing")
+        print("signals: \(GuardConfiguration.SignalMode.observe.statusText)")
     }
 }
 
@@ -108,7 +121,7 @@ struct Status: ParsableCommand {
         let store = ConfigurationStore(url: common.paths.configuration)
         let configuration = store.current
         print("running since \(state.startDate.formatted(date: .abbreviated, time: .standard))")
-        print("pkill and killall: enforcing, signals: \(configuration.signalMode == .enforce ? "enforcing" : "observing")")
+        print("pkill and killall: enforcing, signals: \(configuration.signalMode.statusText)")
         if !configuration.policy.protectedApps.isEmpty {
             print("protected apps: \(ProtectedAppText.text(of: configuration.policy.protectedApps))")
         }

@@ -31,7 +31,10 @@ final class SettingsViewController: XiblessViewController<NSView> {
 
     @UIBindable private var settingsModel: SettingsModel
     private let actions: Actions
-    private let availableHeight: @MainActor (NSWindow) -> CGFloat
+    private let screen: @MainActor (NSWindow) -> SettingsWindowPlacement.Screen?
+    /// The screen that the window was made to fit last.
+    private var fittedScreen: SettingsWindowPlacement.Screen?
+    private var isFittingWindow = false
 
     private let noticeView = SettingsNoticeView(width: SettingsViewController.cardContentWidth)
     private lazy var noticeCardView = CardView(noticeView)
@@ -89,11 +92,14 @@ final class SettingsViewController: XiblessViewController<NSView> {
     /// What was logged last.
     private var loggedContents: String?
 
-    /// - Parameter availableHeight: Returns how high a window may be.
-    init(settingsModel: SettingsModel, actions: Actions, availableHeight: @escaping @MainActor (NSWindow) -> CGFloat) {
+    /// - Parameter screen: Returns the screen that a window has to fit, or `nil` when
+    ///   nothing limits it.
+    init(
+        settingsModel: SettingsModel, actions: Actions, screen: @escaping @MainActor (NSWindow) -> SettingsWindowPlacement.Screen?
+    ) {
         self.settingsModel = settingsModel
         self.actions = actions
-        self.availableHeight = availableHeight
+        self.screen = screen
         super.init(viewGenerator: NSView())
     }
 
@@ -127,6 +133,9 @@ final class SettingsViewController: XiblessViewController<NSView> {
         for name in [NSWindow.didChangeScreenNotification, NSApplication.didChangeScreenParametersNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(screenHasChanged), name: name, object: nil)
         }
+        // The system only tells when most of the window is on another screen. By then
+        // its title bar may not be there yet.
+        NotificationCenter.default.addObserver(self, selector: #selector(windowHasMoved), name: NSWindow.didMoveNotification, object: nil)
     }
 
     private func layoutViews() {
@@ -192,16 +201,23 @@ final class SettingsViewController: XiblessViewController<NSView> {
     /// The size for what the view shows now, as far as a window has room for it.
     func fittingSize(in window: NSWindow) -> NSSize {
         let fullSize = self.fullSize
-        let titleBarHeight = window.frameRect(forContentRect: NSRect(origin: .zero, size: fullSize)).height - fullSize.height
-        return NSSize(width: fullSize.width, height: min(fullSize.height, availableHeight(window) - titleBarHeight))
+        let fullHeight = window.frameRect(forContentRect: NSRect(origin: .zero, size: fullSize)).height
+        let height = SettingsWindowPlacement(windowFrame: window.frame, screen: screen(window)).frame(forFullHeight: fullHeight).height
+        return NSSize(width: fullSize.width, height: fullSize.height - (fullHeight - height))
     }
 
     /// Makes the window as large as what it shows now. Its constraints alone would
     /// leave it as it is.
     func fitWindow() {
-        guard let window = view.window else {
+        // The window tells that it has moved, or is on another screen, while this
+        // changes it.
+        guard let window = view.window, !isFittingWindow else {
             return
         }
+        isFittingWindow = true
+        defer { isFittingWindow = false }
+        let screen = self.screen(window)
+        fittedScreen = screen
         let size = fittingSize(in: window)
         let isScrolling = size.height < fullSize.height
         separatorView.isHidden = !isScrolling
@@ -210,18 +226,21 @@ final class SettingsViewController: XiblessViewController<NSView> {
         guard size != view.frame.size else {
             return
         }
-        let top = window.frame.maxY
+        let height = window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).height
+        let frame = SettingsWindowPlacement(windowFrame: window.frame, screen: screen).frame(forFullHeight: height)
         window.setContentSize(size)
-        // The title bar stays where it is, unless the window would leave the screen.
-        var origin = NSPoint(x: window.frame.minX, y: top - window.frame.height)
-        if let visibleFrame = window.screen?.visibleFrame, origin.y < visibleFrame.minY {
-            origin.y = visibleFrame.minY
-        }
-        window.setFrameOrigin(origin)
+        window.setFrameOrigin(frame.origin)
     }
 
     @objc private func screenHasChanged(_ notification: Notification) {
         if let window = view.window, notification.object as? NSWindow === window || notification.object is NSApplication {
+            fitWindow()
+        }
+    }
+
+    @objc private func windowHasMoved(_ notification: Notification) {
+        // This comes all the time while the user drags the window.
+        if let window = view.window, notification.object as? NSWindow === window, screen(window) != fittedScreen {
             fitWindow()
         }
     }
@@ -295,7 +314,8 @@ final class SettingsViewController: XiblessViewController<NSView> {
         signalModePopUp.setAccessibilityLabel("Other signals")
         _ = addRow(titles[0], signalModePopUp, placement: .leading)
         _ = addText(
-            "Always stopped: a pkill or killall that goes too far, and any signal to a protected program.", color: .secondaryLabelColor
+            "Always stopped: a pkill or killall that goes too far, and whatever is sent to end a protected program.",
+            color: .secondaryLabelColor
         )
         endGroup()
         addNumber(titles[1], programLimitField, unit: "programs", field: .programLimit)
