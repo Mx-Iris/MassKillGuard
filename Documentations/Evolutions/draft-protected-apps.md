@@ -341,21 +341,21 @@ extension ProtectedApp {
 
 测试照旧只在虚拟机里跑，编译去 MacBook。虚拟机在 Ultra 上，用户在用时攒到能用的时候一起验收。
 
-1. **规则**（待验证） —— `ProtectedApp`、`KillPolicy`、`KillWindow`、`ActivityMonitor`、`GuardConfiguration.problem`
+1. **规则**（已验证） —— `ProtectedApp`、`KillPolicy`、`KillWindow`、`ActivityMonitor`、`GuardConfiguration.problem`
    - 依赖：无
    - 行为：只护主进程时辅助进程不受保护；全护时包里任何可执行文件都受保护；名字只是开头相同的另一个 App（`Xcode.app` 与 `Xcode-26.6.0.app`）不受影响；Xcode 里的「模拟器」能单独保护；两种 Cryptex 写法算同一处；一个受保护的目标单独被拒，同一来源的下一个信号照常；受保护的不计入「太多」；路径写错或重复时说出哪里错；缺 `scope` 时只护主进程
    - 验收：单元测试 → 退出码 0；`mass-kill-guard check killall <名字>` 对一个临时 `.app` 说会拦、对它的辅助进程说不拦
-   - 证据：（实现时填）
-2. **两层拦截**（待验证） —— `SignalGuard`、`Status`、`ProtectionChecks`
+   - 证据：`57cac51` 上单元测试 141 + 72 + 116 项全过；`mass-kill-guard check killall SampleMain` → `would be denied`，`… SampleHelper` → `would be allowed`
+2. **两层拦截**（已验证） —— `SignalGuard`、`Status`、`ProtectionChecks`
    - 依赖：步骤 1
    - 行为：信号层只记录时，`kill` 受保护的主进程得到 `Operation not permitted`，进程还在，日志是 `stopped`；`pkill`、`killall` 命中它时不执行；它的辅助进程照常能杀，改成全护后不能；`herdr server` 同样一律拦；放行一次后能杀；暂停时能杀并记成 `paused`；App 的主进程能结束自己的辅助进程；一串进程号里只有受保护的留下
    - 验收：`run-virtual-machine-checks.zsh --installed` → 退出码 0，新增的 `protection:` 各项全过
-   - 证据：（实现时填）
-3. **说清楚**（待验证） —— `SettingsChange`、`EventDetails`、`EventNotification`、`GuardStatusView`
+   - 证据：`57cac51` 装进 26.6.2 虚拟机后 `mass-kill-guard-checks --installed protection` → 退出码 0，`11 passed, 0 failed`；完整的 `--installed` 在全部写完后再跑
+3. **说清楚**（已验证） —— `SettingsChange`、`EventDetails`、`EventNotification`、`GuardStatusView`
    - 依赖：步骤 1
    - 行为：密码框最先写不再保护谁；范围缩小也算损失；路径里有怪字符或太长时仍看得出是哪个 App；通知和详情点名是哪个，不说「Mass kill」；`herdr server` 用同样的说法
    - 验收：单元测试 → 退出码 0；`check-app.zsh --output` 写出的通知文字里有 `Protected program not ended`
-   - 证据：（实现时填）
+   - 证据：单元测试同步骤 1；`check-app.zsh vm@… --output …` → 退出码 0，26 项 PASS，`notification-protected-signal.txt` 写着 `Protected program not ended` 与 `kill 4711 was about to end Xcode.`
 4. **设置窗口的模型** —— `SettingsModel`、`ProtectedApp.init?(at:)`
    - 依赖：步骤 1
    - 行为：加、删、改范围之后能还原；同一个 App 加两次只有一项；选中符号链接时存真实位置；选的不是 App 时不加；别处改了名单时提示；没改过的名单跟着新值走

@@ -592,28 +592,28 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h2>落地步骤</h2>
   <p>测试照旧只在虚拟机里跑，编译去 MacBook。虚拟机在 Ultra 上，用户在用时攒到能用的时候一起验收。步骤 3 与步骤 4 没有共同的文件，可以同时做。</p>
   <ol>
-    <li><strong>规则</strong>（待验证） —— <code>ProtectedApp</code>、<code>KillPolicy</code>、<code>KillWindow</code>、<code>ActivityMonitor</code>、<code>GuardConfiguration.problem</code>
+    <li><strong>规则</strong>（已验证） —— <code>ProtectedApp</code>、<code>KillPolicy</code>、<code>KillWindow</code>、<code>ActivityMonitor</code>、<code>GuardConfiguration.problem</code>
       <ul>
         <li>依赖：无</li>
         <li>行为：只护主进程时辅助进程不受保护；全护时包里任何可执行文件都受保护；名字只是开头相同的另一个 App（<code>Xcode.app</code> 与 <code>Xcode-26.6.0.app</code>）不受影响；Xcode 里的「模拟器」能单独保护；两种 Cryptex 写法算同一处；一个受保护的目标单独被拒，同一来源的下一个信号照常；受保护的不计入「太多」；路径写错或重复时说出哪里错；缺 <code>scope</code> 时只护主进程</li>
         <li>验收：单元测试 → 退出码 0；<code>mass-kill-guard check killall &lt;名字&gt;</code> 对一个临时 <code>.app</code> 说会拦、对它的辅助进程说不拦</li>
-        <li>证据：（实现时填）</li>
+        <li>证据：<code>57cac51</code> 上单元测试 141 + 72 + 116 项全过；<code>mass-kill-guard check killall SampleMain</code> → <code>would be denied</code>，<code>… SampleHelper</code> → <code>would be allowed</code></li>
       </ul>
     </li>
-    <li><strong>两层拦截</strong>（待验证） —— <code>SignalGuard</code>、<code>Status</code>、<code>ProtectionChecks</code>
+    <li><strong>两层拦截</strong>（已验证） —— <code>SignalGuard</code>、<code>Status</code>、<code>ProtectionChecks</code>
       <ul>
         <li>依赖：步骤 1</li>
         <li>行为：信号层只记录时，<code>kill</code> 受保护的主进程得到 <code>Operation not permitted</code>，进程还在，日志是 <code>stopped</code>；<code>pkill</code>、<code>killall</code> 命中它时不执行；它的辅助进程照常能杀，改成全护后不能；<code>herdr server</code> 同样一律拦；放行一次后能杀；暂停时能杀并记成 <code>paused</code>；App 的主进程能结束自己的辅助进程；一串进程号里只有受保护的留下</li>
         <li>验收：<code>run-virtual-machine-checks.zsh --installed</code> → 退出码 0，新增的 <code>protection:</code> 各项全过</li>
-        <li>证据：（实现时填）</li>
+        <li>证据：<code>57cac51</code> 装进 26.6.2 虚拟机后 <code>mass-kill-guard-checks --installed protection</code> → 退出码 0，<code>11 passed, 0 failed</code>；完整的 <code>--installed</code> 在全部写完后再跑</li>
       </ul>
     </li>
-    <li><strong>说清楚</strong>（待验证） —— <code>SettingsChange</code>、<code>EventDetails</code>、<code>EventNotification</code>、<code>GuardStatusView</code>
+    <li><strong>说清楚</strong>（已验证） —— <code>SettingsChange</code>、<code>EventDetails</code>、<code>EventNotification</code>、<code>GuardStatusView</code>
       <ul>
         <li>依赖：步骤 1</li>
         <li>行为：密码框最先写不再保护谁；范围缩小也算损失；路径里有怪字符或太长时仍看得出是哪个 App；通知和详情点名是哪个，不说「Mass kill」；<code>herdr server</code> 用同样的说法</li>
         <li>验收：单元测试 → 退出码 0；<code>check-app.zsh --output</code> 写出的通知文字里有 <code>Protected program not ended</code></li>
-        <li>证据：（实现时填）</li>
+        <li>证据：单元测试同步骤 1；<code>check-app.zsh vm@… --output …</code> → 退出码 0，26 项 PASS，<code>notification-protected-signal.txt</code> 写着 <code>Protected program not ended</code> 与 <code>kill 4711 was about to end Xcode.</code></li>
       </ul>
     </li>
     <li><strong>设置窗口的模型</strong> —— <code>SettingsModel</code>、<code>ProtectedApp.init?(at:)</code>
