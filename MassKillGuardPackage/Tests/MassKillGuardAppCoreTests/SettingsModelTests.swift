@@ -541,22 +541,29 @@ struct SettingsModelTests {
 
     @Test("an app that cannot be protected says why, whether it is applied or not")
     func unprotectableApps() throws {
-        let directory = try AppDirectory("Game.app/Wrapper/Game.app", "Script.app/Contents/MacOS")
-        let information = try PropertyListSerialization.data(
-            fromPropertyList: ["CFBundleExecutable": "launcher"], format: .xml, options: 0
-        )
-        try information.write(to: directory.url("Script.app/Contents/Info.plist"))
-        try Data("#!/bin/sh".utf8).write(to: directory.url("Script.app/Contents/MacOS/launcher"))
+        let directory = try AppDirectory("Game.app/Wrapper/Game.app")
         let settings = Fixture().settings
-        #expect(settings.addProtectedApps(at: [directory.url("Game.app"), directory.url("Script.app")]).isEmpty)
-        let remarks = ["Not protected: iPhone apps run from another place.", "Not protected: it starts with a script."]
+        #expect(settings.addProtectedApps(at: [directory.url("Game.app")]).isEmpty)
+        let remarks = ["Not protected: iPhone apps run from another place."]
         #expect(settings.protectedAppRows.map(\.remark) == remarks)
-        #expect(settings.protectedAppRows.map(\.isGone) == [false, false])
+        #expect(settings.protectedAppRows.map(\.isGone) == [false])
         #expect(Fixture(KillPolicy(protectedApps: settings.protectedApps)).settings.protectedAppRows.map(\.remark) == remarks)
 
         // An entry that never matches does not get any better when it is applied.
         settings.protectedApps = [ProtectedApp(path: "/Nowhere/Mail.app")]
         #expect(settings.protectedAppRows.map(\.remark) == ["Not at /Nowhere/Mail.app any more"])
+    }
+
+    @Test("showing an app in an unusual folder does not open its files, so nothing is said about a script")
+    func scriptInUnusualFolder() throws {
+        let directory = try AppDirectory("Script.app/Contents/MacOS")
+        let information = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleExecutable": "launcher"], format: .xml, options: 0
+        )
+        try information.write(to: directory.url("Script.app/Contents/Info.plist"))
+        try Data("#!/bin/sh".utf8).write(to: directory.url("Script.app/Contents/MacOS/launcher"))
+        let app = ProtectedApp(path: directory.path.appending("Script.app"))
+        #expect(Fixture(KillPolicy(protectedApps: [app])).settings.protectedAppRows.map(\.remark) == [nil])
     }
 
     // MARK: - The extension

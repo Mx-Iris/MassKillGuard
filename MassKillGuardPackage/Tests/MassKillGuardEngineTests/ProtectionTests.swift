@@ -88,17 +88,6 @@ struct SignalBurstsTests {
 
 @Suite("How protected apps are written")
 struct ProtectedAppTextTests {
-    /// Makes apps, or what looks like them from outside, in a directory without
-    /// symbolic links in its path. The usual one for temporary files has some.
-    private func withApps(_ names: String..., body: (_ directory: FilePath) throws -> Void) throws {
-        let directory = FilePath("/private/tmp/MassKillGuardEngineTests-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(atPath: directory.string) }
-        for name in names {
-            try FileManager.default.createDirectory(atPath: directory.appending(name).string, withIntermediateDirectories: true)
-        }
-        try body(directory)
-    }
-
     @Test("the scope is mentioned when it is not the usual one, and so is an app that is gone")
     func names() throws {
         try withApps("Xcode-27.2.app", "Google Chrome.app") { directory in
@@ -133,45 +122,20 @@ struct ProtectedAppTextTests {
         }
     }
 
-    @Test("an app whose process cannot be recognized is said not to be protected", arguments: ProtectedApp.Scope.allCases)
-    func unrecognizableApps(scope: ProtectedApp.Scope) throws {
-        try withApps("Script.app/Contents/MacOS", "Game.app/Wrapper/Game.app") { directory in
-            let contents = directory.appending("Script.app/Contents")
-            try write(["CFBundleExecutable": "launcher"], to: contents.appending("Info.plist"))
-            try write("#!/bin/sh\nexec java", to: contents.appending("MacOS/launcher"))
-            #expect(ProtectedAppText.text(of: [ProtectedApp(path: directory.appending("Script.app"), scope: scope)])
-                == "Script (not protected, it starts with a script)")
+    @Test("an iPhone app is said not to be protected, wherever it is", arguments: ProtectedApp.Scope.allCases)
+    func iPhoneApp(scope: ProtectedApp.Scope) throws {
+        try withApps("Game.app/Wrapper/Game.app") { directory in
             #expect(ProtectedAppText.text(of: [ProtectedApp(path: directory.appending("Game.app"), scope: scope)])
                 == "Game (not protected, an iPhone app)")
         }
     }
 
-    @Test("nothing is claimed about an app whose main program cannot be told", arguments: [
-        // The program is there, but no script.
-        ["CFBundleExecutable": "program"],
-        ["CFBundleExecutable": "missing"], ["CFBundleExecutable": ""], ["CFBundleName": "App"], nil,
-        // Only a program in the folder for programs is the main one.
-        ["CFBundleExecutable": "../script"], ["CFBundleExecutable": ".."],
-    ] as [[String: String]?])
-    func unknownMainProgram(properties: [String: String]?) throws {
-        try withApps("App.app/Contents/MacOS", "App.app/Wrapper") { directory in
-            let contents = directory.appending("App.app/Contents")
-            try write("\u{7F}not a script", to: contents.appending("MacOS/program"))
-            try write("#!/bin/sh", to: contents.appending("MacOS/helper"))
-            try write("#!/bin/sh", to: contents.appending("script"))
-            if let properties {
-                try write(properties, to: contents.appending("Info.plist"))
-            }
-            #expect(ProtectedAppText.text(of: [ProtectedApp(path: directory.appending("App.app"))]) == "App")
+    @Test("nothing is said about scripts where only looking could make the system ask the user")
+    func scriptInUnusualFolder() throws {
+        try withApps("Script.app/Contents/MacOS") { directory in
+            try writeScript(into: directory.appending("Script.app"))
+            #expect(ProtectedAppText.text(of: [ProtectedApp(path: directory.appending("Script.app"))]) == "Script")
         }
-    }
-
-    private func write(_ text: String, to file: FilePath) throws {
-        try Data(text.utf8).write(to: URL(filePath: file.string))
-    }
-
-    private func write(_ properties: [String: String], to file: FilePath) throws {
-        try PropertyListSerialization.data(fromPropertyList: properties, format: .xml, options: 0).write(to: URL(filePath: file.string))
     }
 
     @Test("an app in a folder that nobody may look into is not called gone")

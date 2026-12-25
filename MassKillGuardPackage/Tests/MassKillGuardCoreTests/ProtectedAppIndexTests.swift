@@ -63,6 +63,31 @@ struct ProtectedAppIndexTests {
         #expect(protection(of: server, from: xcode, arguments: ["server", "stop"], under: policy) == nil)
     }
 
+    @Test("an app that was moved away while it is open is known by the place where it was started")
+    func movedApp() {
+        let (moved, movedCompiler) = (FilePath("/private/tmp/Old/Xcode.app/Contents/MacOS/Xcode"), FilePath("/private/tmp/Old/swift-frontend"))
+        func protection(of target: FilePath, startedAt place: FilePath, from sender: FilePath = "/bin/zsh", _ apps: ProtectedApp...) -> FilePath? {
+            self.protection(of: target, from: sender, arguments: [place.string, "--option"], under: KillPolicy(protectedApps: apps))
+        }
+        #expect(protection(of: moved, startedAt: xcode, protectedXcode) == protectedXcode.path)
+        #expect(protection(of: moved, startedAt: xcode, ProtectedApp(path: protectedXcode.path)) == protectedXcode.path)
+        // The same rules as for the executable: which processes, and who may.
+        #expect(protection(of: movedCompiler, startedAt: compiler, protectedXcode) == protectedXcode.path)
+        #expect(protection(of: movedCompiler, startedAt: compiler, ProtectedApp(path: protectedXcode.path)) == nil)
+        #expect(protection(of: movedCompiler, startedAt: compiler, from: xcode, protectedXcode) == nil)
+        #expect(protection(of: moved, startedAt: "Xcode.app/Contents/MacOS/Xcode", protectedXcode) == nil)
+        #expect(protection(of: moved, startedAt: "/Applications/Other.app/Contents/MacOS/Xcode", protectedXcode) == nil)
+        #expect(protection(of: moved, startedAt: xcode) == nil)
+    }
+
+    @Test("what a process runs counts more than where it says that it was started")
+    func executableFirst() {
+        let notes = ProtectedApp(path: "/Applications/Notes+.app")
+        let policy = KillPolicy(protectedApps: [protectedXcode, notes])
+        #expect(protection(of: xcode, from: "/bin/zsh", arguments: ["/Applications/Notes+.app/Contents/MacOS/Notes+"], under: policy)
+            == protectedXcode.path)
+    }
+
     @Test("an app that the system runs from another place may end its own processes too")
     func translocatedApp() {
         let place: FilePath = "/private/var/folders/ab/cd12/T/AppTranslocation/5C9A4C57-0000-4000-8000-000000000000/d/Notes+.app/Contents"
