@@ -731,14 +731,14 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <section id="results">
   <h2>实测结果</h2>
-  <p>最后一次验证（macOS 26.6.2 虚拟机，<code>b57c868</code>，之后只改了文档）：</p>
+  <p>最后一次验证（macOS 26.6.2 虚拟机，<code>87d4e49</code>，之后只改了文档）：</p>
   <div class="table-wrap">
   <table>
     <thead><tr><th>检查</th><th>结果</th></tr></thead>
     <tbody>
       <tr><td>单元测试</td><td>289 项通过</td></tr>
       <tr><td>真实检查 <code>--installed --allow-dangerous</code>，含事故重演</td><td>38 项通过，按设计跳过 2 项（要拿没有守卫的机器作对照）</td></tr>
-      <tr><td>app 检查 <code>check-app.zsh</code></td><td>26 项通过，跳过 1 项（还没有人允许通知）</td></tr>
+      <tr><td>app 检查 <code>check-app.zsh</code></td><td>26 项通过</td></tr>
       <tr><td>安装检查 <code>check-installation.zsh --restart</code></td><td>19 项通过，跳过 1 项（扩展装着时，旧版服务只能登记、不能运行）</td></tr>
     </tbody>
   </table>
@@ -755,9 +755,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   </table>
   </div>
   <ul>
-    <li><strong>重演事故</strong>：那条命令这次会结束 41 种程序的 55 个进程，一个都没死。</li>
+    <li><strong>重演事故</strong>：那条命令这次会结束 43 种程序的 54 个进程，一个都没死。</li>
     <li><strong>审查修复的测试</strong>：把修复退回去，对应的新测试都失败；还原后全过。</li>
-    <li><strong>没做的</strong>：输对密码后的放行、app 自己发的通知、卸载，都要有人在屏幕前（步骤 7–9 的「要你看」）；在 27.2 上从零装一遍（C2）；没有装到真机上。</li>
+    <li><strong>没做的</strong>：卸载要有人在屏幕上输密码（步骤 9）；在 27.2 上从零装一遍（C2）；没有装到真机上。</li>
   </ul>
 </section>
 
