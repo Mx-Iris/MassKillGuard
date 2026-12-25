@@ -119,6 +119,7 @@ struct InterfaceRenderer {
             try write(Self.statusItemPicture(appearance: appearance), to: "status-item-\(name).png")
         }
         try checkScrolling()
+        try checkBottomBar()
     }
 
     /// Draws the events of a real log, with the latest one selected.
@@ -451,6 +452,43 @@ struct InterfaceRenderer {
         try waitForRows(204)
         guard abs(scrollView.contentView.bounds.minY + scrollView.contentInsets.top) < 1 else {
             throw RenderingError(errorDescription: "The list does not show the new event at its top.")
+        }
+    }
+
+    /// Makes sure that the events do not show through the bar at the bottom of the
+    /// list. The other pictures have too few of them to go behind it.
+    private func checkBottomBar() throws {
+        let models = Models()
+        models.store.show((0 ..< 60).map { Self.events[$0 % Self.events.count] })
+        models.guardModel.show(Self.status(.enforce))
+        let setupModel = SetupModel(guardModel: models.guardModel) { ExtensionActivation(bundledVersion: nil) }
+        setupModel.notificationPermission = .undecided
+        for (name, appearance) in Self.appearances {
+            let controller = Self.makeWindowController(models, setupModel: setupModel)
+            guard let window = controller.window, let frameView = window.contentView?.superview,
+                  let splitViewController = controller.contentViewController as? MainSplitViewController,
+                  let scrollView = splitViewController.eventListViewController.tableView.enclosingScrollView,
+                  let bar = splitViewController.splitViewItems[0].bottomAlignedAccessoryViewControllers.first?.view else {
+                throw RenderingError(errorDescription: "There is no bar under the list.")
+            }
+            // Half a row further, whatever is behind the bar is somewhere else.
+            let pictures = try [10, 10.5].map { rows in
+                window.layoutIfNeeded()
+                let tableView = splitViewController.eventListViewController.tableView
+                scrollView.contentView.scroll(to: NSPoint(x: 0, y: rows * tableView.rowHeight))
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+                try write(Self.picture(of: window, appearance: appearance), to: "bottom-bar-\(name).png")
+                let frame = bar.convert(bar.bounds, to: frameView)
+                guard !bar.isHiddenOrHasHiddenAncestor, !frame.isEmpty,
+                      let representation = frameView.bitmapImageRepForCachingDisplay(in: frame) else {
+                    throw RenderingError(errorDescription: "The bar under the list does not show.")
+                }
+                frameView.cacheDisplay(in: frame, to: representation)
+                return representation.tiffRepresentation
+            }
+            guard pictures[0] == pictures[1] else {
+                throw RenderingError(errorDescription: "The events show through the bar under the list.")
+            }
         }
     }
 
