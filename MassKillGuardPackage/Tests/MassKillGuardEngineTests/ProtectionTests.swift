@@ -2,6 +2,7 @@ import Foundation
 import MassKillGuardCore
 @testable import MassKillGuardEngine
 import MassKillGuardInterface
+import ProcessInformationCore
 import System
 import Testing
 import TestingSupport
