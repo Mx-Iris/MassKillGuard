@@ -63,7 +63,7 @@
 - **Main process**（默认）：只护 `<App>/Contents/MacOS/` 里的可执行文件，也就是用户眼里的「App 还开着」。清理卡住的编译、结束某个网页进程都不受影响。
 - **All processes**：`<App>/` 里的任何可执行文件都护。
 
-**按位置认，不按 bundle id 认**：调试中的 App 常和装好的那份同一个 bundle id，按 id 认就停不掉调试的那份。添加时换成真实路径，去掉符号链接；`/System/Cryptexes/` 与 `/System/Volumes/Preboot/Cryptexes/` 当成同一处。App 被移走后，名单里照样留着，窗口里标出「不在那里了」。只有一种例外按名字认：下载后没移动过就打开的 App，系统从一个临时位置运行它，路径里看不出原来在哪，同名的那一项就算它。
+**按位置认，不按 bundle id 认**：调试中的 App 常和装好的那份同一个 bundle id，按 id 认就停不掉调试的那份。添加时换成真实路径，去掉符号链接；`/System/Cryptexes/` 与 `/System/Volumes/Preboot/Cryptexes/` 当成同一处。App 被移走后，名单里照样留着，窗口里标出「不在那里了」。只有一种例外按名字认：下载后没移动过就打开的 App，系统从一个临时位置运行它，路径里看不出原来在哪，同名的那一项就算它。App 开着时被移走、原处换了新版的，系统报告的路径会跟着变，所以再看一次它启动时的完整路径（`argv[0]`）；比系统允许的路径还长的不看，免得有人用超长的参数拖慢守卫。
 
 **一律拦，不看「Other signals」**：
 
@@ -77,7 +77,7 @@
 - App 的主进程结束自己的其他进程：选了 All processes 时，App 正常工作也会这么做。包里另有一个 App 也在名单里时，外层 App 不能结束它。
 - 现有的自己人、系统服务、放行一次、暂停，都照旧适用。
 
-**护不住的要说出来**：启动文件是脚本的 App（进程会是 `/bin/sh`）、iPhone App（运行位置没有证据）能加进名单，但窗口和 `status` 写明护不住；刚加进来还没应用的也标出来。
+**护不住的要说出来**：iPhone App（运行位置没有证据）能加进名单，但窗口和 `status` 写明护不住。启动文件是脚本的写「可能护不住」：脚本换成 App 里的程序之后就护得住，一直由 `/bin/sh` 跑的护不住。刚加进来还没应用的也标出来。看是不是脚本要打开 App 的文件，所以只对 `/Applications`、`/System` 和各用户 `~/Applications` 里的 App 做，免得在「下载」这类文件夹里弹出授权框。
 
 **改名单要输密码**，和其他设置走同一条路。密码框里先写「不再保护谁」，再写别的改动。
 
@@ -89,6 +89,7 @@
 - 拦 `launchctl kill`、`launchctl bootout`：信号由 `launchd` 发，看不出是谁要求的；拦 `launchd` 会影响系统正常停服务。
 - 按 bundle id 或签名认 App：理由见上。
 - 保护 iPhone App：手上没有能试的，它的进程从哪里运行没有证据。
+- 拦其他信号：只看会结束程序的 `HUP`、`INT`、`QUIT`、`ABRT`、`KILL`、`TERM`；其余的程序常拿来当通知用，拦了会误伤。
 - 命令行里增删名单：`status` 能看，改就用窗口，或直接改 JSON。
 - 从菜单栏一键保护某个正在运行的 App：先看名单好不好用。
 
@@ -107,6 +108,7 @@
 | `MassKillGuardCoreTests/ProtectedAppTests.swift`、`KillPolicyTests`、`KillWindowTests`，`MassKillGuardEngineTests/FileTests` | 新增 / 修改 | 行为清单里的各条 | — | 1 |
 | `MassKillGuardEngine/SignalGuard.swift` · `SignalGuard`、`SignalBursts` | 修改 | 受保护的不看 `signalMode`，一律拒绝；放过活动监视器和 App 自己的主进程；受保护的与「太多」分开记日志、分开限流通知 | 直接 `kill` 也要拦；「它还在运行」不能连带说到别的程序 | 2 |
 | `MassKillGuardInterface/ProtectedAppText.swift` · `ProtectedAppText` | 新增 | 把名单写成一行字：范围、不在原处、路径写成了符号链接 | `status` 要用，又要能单独测 | 2 |
+| `MassKillGuardInterface/VerdictText.swift` · `VerdictText`，`mass-kill-guard/Check.swift` | 新增 / 修改 | `check` 说出为什么会拦，受保护的点名是哪个 | 只说会拦，看不出是名单还是数量 | 2 |
 | `mass-kill-guard/ControlCommands.swift` · `Status` | 修改 | 多一行列出受保护的 App，不在原处的标出来 | 界面坏了时也能看 | 2 |
 | `mass-kill-guard-checks/ProtectionChecks.swift` | 新增 | 用临时搭的 `.app` 真的发信号 | 验收 | 2 |
 | `MassKillGuardEngine/SettingsChange.swift` · `SettingsChange` | 修改 | 写明少保护了谁、范围缩小了谁、多保护了谁 | 输密码的人要看到 | 3 |
@@ -121,6 +123,7 @@
 | `MassKillGuardInterface/ProtectedAppPlace.swift` · `ProtectedAppPlace` | 新增 | App 在原处、不在了、写成了符号链接，还是护不住 | `status` 与窗口共用一份判断 | 4 |
 | `MassKillGuardAppCoreTests/SettingsModelTests`、`ProtectedAppBundleTests` | 修改 / 新增 | 行为清单里的各条 | — | 4 |
 | `MassKillGuard/Settings/ProtectedAppsViewController.swift` · `ProtectedAppsViewController`、`ProtectedAppCellView` | 新增 | 名单、添加、移除、选范围、从访达拖进来 | 界面 | 5 |
+| `MassKillGuardAppCore/SettingsWindowPlacement.swift` · `SettingsWindowPlacement` | 新增 | 设置窗口能有多高、变高变矮时放在哪 | 两块屏幕之间不能来回跳；不依赖界面，能单独测 | 5 |
 | `MassKillGuard/Settings/SettingsViewController.swift`、`SettingsWindowController.swift` | 修改 | 多一张卡片放名单；改信号层的说明文字；屏幕放不下时上面的卡片滚动 | 界面 | 5 |
 | `MassKillGuard/InterfaceRenderer.swift`、`Scripts/check-app.zsh` | 修改 | 名单为空、有几项、有一项不在原处的画面；检查图片都在 | 验收 | 5 |
 | `README.md`、`Documentations/Guides/UsingMassKillGuard.md`、`Documentations/Internal/MassKillGuardImplementation.md` | 修改 | 怎么用、拦不住什么、为什么受保护的不进时间窗 | 文档同批 | 1–5 |
@@ -184,8 +187,8 @@
 │ └─────────────────────────────────────────────────────────────┘ │
 │ ┌ + CardView ─ ProtectedAppsViewController ───────────────────┐ │
 │ │ + titleLabel       Protected Apps                           │ │
-│ │ + captionLabel     No command can end these, not even one   │ │
-│ │                    at a time. You still can.                │ │
+│ │ + captionLabel     What is sent to end one of these is      │ │
+│ │                    stopped. You can still quit them.        │ │
 │ │ ┌ + NSTableView ──────────────────────────────────────────┐ │ │
 │ │ │ [icon] Xcode                      [Main process   v]    │ │ │
 │ │ │ [icon] Google Chrome              [All processes  v]    │ │ │
@@ -210,7 +213,7 @@
 └─────────────────────────────────────────────┘
 ```
 
-表格固定显示三行高，多了就滚动。窗口总高约 840 点；屏幕放不下时，上面几张卡片在窗口里滚动，「Apply…」那一行和最下面的卡片始终看得见。
+表格固定显示三行高，多了就滚动。窗口总高约 840 点；屏幕放不下时，上面几张卡片在窗口里滚动，「Apply…」那一行和最下面的卡片始终看得见。能有多高看标题栏在哪块屏幕；标题栏被拖到所有屏幕之外时，看离它最近的那块。
 
 层级树：
 
@@ -334,12 +337,13 @@ extension ProtectedApp {
 | 通知标题 | `Protected program not ended` |
 | 通知正文 | `kill 4711 was about to end Xcode.`；整条命令没执行时：`pkill -f cat did not run, because it would have ended 14 processes of 2 programs including Xcode.` 下一行照旧是谁启动的、在哪 |
 | 详情，信号层 | `Xcode is set to be protected. The signal did not reach it, so it still runs.` |
-| 窗口里一行的备注 | `Not at … any more`、`Not protected, because … is not its real path. Add it again.`、`Not protected: it starts with a script.`、`Not protected: iPhone apps run from another place.`、`Not protected until you apply this.` |
+| 窗口里一行的备注 | `Not at … any more`、`Not protected, because … is not its real path. Add it again.`、`It starts with a script, so it may not be protected.`、`Not protected: iPhone apps run from another place.`、`Not protected until you apply this.` |
 | 密码框，少了 | `no longer protect 1 app: "/Applications/Xcode.app"` |
 | 密码框，范围缩小 | `protect only the main process of 1 app: "…"` |
 | 密码框，多了 | `protect 1 more app: "…"`；范围扩大：`protect all processes of 1 app: "…"` |
 | 密码框，放行与暂停 | 各补一句受保护的也包括在内 |
-| `mass-kill-guard status` | `protected apps: Xcode, Google Chrome (all processes), Notes+ (not there any more)`；写成符号链接的：`Safari (not protected, its path has to be /System/Volumes/Preboot/…/Safari.app)` |
+| `mass-kill-guard status` | `protected apps: Xcode, Google Chrome (all processes), Notes+ (not there any more)`；写成符号链接的：`Safari (not protected, its path has to be /System/Volumes/Preboot/…/Safari.app)`；主程序是脚本的：`Sample (may not be protected, it starts with a script)`；信号层只记录时另写 `signals: observing, except to what is protected` |
+| `mass-kill-guard check` | `would be denied` 的下一行说为什么：`because this is protected: /Applications/Xcode.app` |
 
 密码框里的路径太长时截掉前面，留下末尾的 App 名。
 
@@ -361,33 +365,33 @@ extension ProtectedApp {
 
 ## 落地步骤
 
-测试照旧只在虚拟机里跑，编译去 MacBook。虚拟机在 Ultra 上，用户在用时攒到能用的时候一起验收。
+测试照旧只在虚拟机里跑，编译经构建队列。虚拟机在 Ultra 上，用户在用时攒到能用的时候一起验收。
 
 1. **规则**（已验证） —— `ProtectedApp`、`KillPolicy`、`KillWindow`、`ActivityMonitor`、`GuardConfiguration.problem`
    - 依赖：无
    - 行为：只护主进程时辅助进程不受保护；全护时包里任何可执行文件都受保护；名字只是开头相同的另一个 App（`Xcode.app` 与 `Xcode-26.6.0.app`）不受影响；Xcode 里的「模拟器」能单独保护；两种 Cryptex 写法算同一处；一个受保护的目标单独被拒，同一来源的下一个信号照常；受保护的不计入「太多」；路径写错或重复时说出哪里错；缺 `scope` 时只护主进程
    - 验收：单元测试 → 退出码 0；`mass-kill-guard check killall <名字>` 对一个临时 `.app` 说会拦、对它的辅助进程说不拦
-   - 证据：`57cac51` 上单元测试 141 + 72 + 116 项全过；`mass-kill-guard check killall SampleMain` → `would be denied`，`… SampleHelper` → `would be allowed`
+   - 证据：前三步写完时单元测试 141 + 72 + 116 项全过；`mass-kill-guard check killall SampleMain` → `would be denied`，`… SampleHelper` → `would be allowed`
 2. **两层拦截**（已验证） —— `SignalGuard`、`Status`、`ProtectionChecks`
    - 依赖：步骤 1
    - 行为：信号层只记录时，`kill` 受保护的主进程得到 `Operation not permitted`，进程还在，日志是 `stopped`；`pkill`、`killall` 命中它时不执行；它的辅助进程照常能杀，改成全护后不能；`herdr server` 同样一律拦；放行一次后能杀；暂停时能杀并记成 `paused`；App 的主进程能结束自己的辅助进程；一串进程号里只有受保护的留下
    - 验收：`run-virtual-machine-checks.zsh --installed` → 退出码 0，新增的 `protection:` 各项全过
-   - 证据：`57cac51` 装进 26.6.2 虚拟机后 `mass-kill-guard-checks --installed protection` → 退出码 0，`11 passed, 0 failed`；完整的 `--installed` 在全部写完后再跑
+   - 证据：前三步写完时，装进 26.6.2 虚拟机后 `mass-kill-guard-checks --installed protection` → 退出码 0，`11 passed, 0 failed`；最后一版上全部跑过，见「实测结果」
 3. **说清楚**（已验证） —— `SettingsChange`、`EventDetails`、`EventNotification`、`GuardStatusView`
    - 依赖：步骤 1
    - 行为：密码框最先写不再保护谁；范围缩小也算损失；路径里有怪字符或太长时仍看得出是哪个 App；通知和详情点名是哪个，不说「Mass kill」；`herdr server` 用同样的说法
    - 验收：单元测试 → 退出码 0；`check-app.zsh --output` 写出的通知文字里有 `Protected program not ended`
    - 证据：单元测试同步骤 1；`check-app.zsh vm@… --output …` → 退出码 0，26 项 PASS，`notification-protected-signal.txt` 写着 `Protected program not ended` 与 `kill 4711 was about to end Xcode.`
-4. **设置窗口的模型**（待验证） —— `SettingsModel`、`ProtectedApp.init?(at:)`
+4. **设置窗口的模型**（已验证） —— `SettingsModel`、`ProtectedApp.init?(at:)`
    - 依赖：步骤 1
    - 行为：加、删、改范围之后能还原；同一个 App 加两次只有一项；选中符号链接时存真实位置；选的不是 App 时不加；别处改了名单时提示；没改过的名单跟着新值走
    - 验收：单元测试 → 退出码 0，其中一项用系统的 `/Applications/Safari.app`
-   - 证据：（实现时填）
-5. **设置窗口的界面**（待验证） —— `ProtectedAppsViewController`、`SettingsViewController`、`InterfaceRenderer`、`check-app.zsh`
+   - 证据：版本 `2026.1225.648`：单元测试 170 + 83 + 124 项全过，其中一项用系统的 `/Applications/Safari.app`
+5. **设置窗口的界面**（已验证） —— `ProtectedAppsViewController`、`SettingsViewController`、`InterfaceRenderer`、`check-app.zsh`
    - 依赖：步骤 4
    - 行为：显示图标、名字与范围；不在原处的标出来；空名单有说明；没有选中时「Remove」是灰的；等密码时不能改；名单多时只滚动名单，窗口不变高
    - 验收：`check-app.zsh --update --output` → 退出码 0，亲眼看三种状态的深浅色图片；要你看：从访达拖进来、「Add…」的面板、Delete 键
-   - 证据：（实现时填）
+   - 证据：`check-app.zsh vm@… --output …` → 退出码 0，27 项 PASS；看过空名单、有几项、有一项不在原处、名单很长的深浅色图片。要你看的三样并进 C1
 
 C1. **检查点：从窗口里保护一个 App，它就杀不掉了** —— 依赖：步骤 2、3、5
    - 验收：要你看，在 26.6.2 虚拟机里：加上「计算器」、输密码 → 终端里 `kill`、`killall Calculator` 都失败，通知点名 Calculator；活动监视器、程序坞、「强制退出」窗口各能退出它一次；从名单移除并输密码后，`killall` 又能结束它
@@ -397,7 +401,12 @@ C1. **检查点：从窗口里保护一个 App，它就杀不掉了** —— 依
 
 ## 实测结果
 
-实现后填写。
+- 全部在 macOS 26.6.2 虚拟机里跑，版本 `2026.1225.648`，用 Swift 6.4.2 编译。
+- 单元测试 377 项（170 + 83 + 124）全过。
+- 真实检查：`protection:` 14 项全过；其余 38 项全过，2 项按设计跳过。重演事故的那条命令，一个程序都没有结束。
+- 界面检查 27 项全过：没有密码时不放行，扩展退出约 1 秒后自己回来，窗口 0.1 秒内出现。
+- 名单里有 0、300、1000 个 App 时，对 324 个进程的 `pkill -f .` 作一次判断分别要 0.01、0.02、0.02 秒。
+- 没有验证：真的在两块屏幕之间拖设置窗口、从访达拖进来、「Add…」面板、Delete 键，见检查点 C1；macOS 27.2 上还没跑过。
 
 ## 后续项
 
@@ -419,3 +428,8 @@ C1. **检查点：从窗口里保护一个 App，它就杀不掉了** —— 依
 | 2026-12-25 | 从临时位置运行的 App 按名字认 | 实测系统这样运行下载后没移动过的 App，按位置认就护不住；同名的另一份也会被护住，宁可多护 |
 | 2026-12-25 | 护不住的 App 能加进名单，但写明护不住 | 直接拒绝说不清原因；不说，用户会以为护住了 |
 | 2026-12-25 | 名单排成字典再查 | 逐项比较时，1000 个 App 让一次判断从 0.01 秒变成 0.4 秒；机器忙时可能超过 3 秒的上限而放行 |
+| 2026-12-25 | 看 `argv[0]` 认 App | App 开着时被换成新版，旧进程的路径会变，只看可执行文件就悄悄失去保护；`argv[0]` 谁都能改，但只会让自己多受保护 |
+| 2026-12-25 | 只拦 6 种会结束程序的信号 | 其余的信号程序常拿来当通知用，拦了会误伤；界面上不写「任何信号」 |
+| 2026-12-25 | 主程序是脚本的写「可能护不住」 | 其中一部分会换成 App 里的程序，那之后护得住，一律写护不住就说过头了 |
+| 2026-12-25 | 设置窗口按标题栏所在的屏幕定高 | 按窗口的大半在哪块屏幕算，会随高度变，在一高一低两块屏幕之间来回变高变矮 |
+| 2026-12-25 | 最低 Swift 版本提到 6.4 | 用户定的，三个包一起提；随 Xcode 27 |
