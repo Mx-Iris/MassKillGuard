@@ -62,11 +62,12 @@ struct SettingsWindowPlacementTests {
         #expect(screen(top: 721) == Self.highScreen)
         // Right below the border, the title bar is on the lower screen.
         #expect(screen(top: 720) == Self.lowScreen)
-        // Only the middle counts.
+        // Only the middle counts, and beside both screens the closer one.
         #expect(screen(top: 700, x: 1000) == Self.lowScreen)
-        #expect(screen(top: 700, x: 1011) == nil)
-        #expect(screen(top: 2000) == nil)
-        #expect(screen(top: 0) == nil)
+        #expect(screen(top: 700, x: 1011) == Self.lowScreen)
+        #expect(screen(top: 700, x: 1031) == Self.highScreen)
+        #expect(screen(top: 2000) == Self.highScreen)
+        #expect(screen(top: 0) == Self.lowScreen)
     }
 
     @Test("it gets higher or lower at its bottom, and the title bar stays")
@@ -96,6 +97,20 @@ struct SettingsWindowPlacementTests {
         #expect(fit(windowFrame, on: [Self.highScreen]) == windowFrame)
         let lowWindowFrame = CGRect(x: 100, y: -400, width: 540, height: Self.lowScreen.visibleFrame.height)
         #expect(fit(lowWindowFrame, on: [Self.lowScreen]) == lowWindowFrame)
+    }
+
+    @Test("with its title bar beside all screens, the closest one counts, whatever the height of the window")
+    func besideScreens() throws {
+        // A narrow high screen above a wide low one, and a window dragged over the right edge of the upper one.
+        let narrow = Screen(frame: CGRect(x: 0, y: 720, width: 1280, height: 1200), visibleFrame: CGRect(x: 0, y: 720, width: 1280, height: 1170))
+        let wide = Screen(frame: CGRect(x: 0, y: 0, width: 1920, height: 720), visibleFrame: CGRect(x: 0, y: 70, width: 1920, height: 620))
+        for screens in [[narrow, wide], [wide, narrow]] {
+            for height in [Self.fullHeight, 620, 200] {
+                let windowFrame = CGRect(x: 1080, y: 1260 - height, width: 540, height: height)
+                #expect(SettingsWindowPlacement.screen(withTitleBarOfWindowAt: windowFrame, among: screens) == narrow)
+            }
+        }
+        #expect(SettingsWindowPlacement.screen(withTitleBarOfWindowAt: CGRect(x: 0, y: 0, width: 540, height: 400), among: []) == nil)
     }
 
     @Test("without a screen nothing limits its height")

@@ -80,6 +80,19 @@ struct ProtectedAppIndexTests {
         #expect(protection(of: moved, startedAt: xcode) == nil)
     }
 
+    @Test("a path that is longer than any real one is not looked at, so that nobody can keep the guard busy with it")
+    func endlessPath() {
+        let start = "/Applications/Xcode.app/Contents/Frameworks/"
+        func protection(of path: String) -> FilePath? {
+            self.protection(of: "/usr/bin/tail", from: "/bin/zsh", arguments: [path], under: KillPolicy(protectedApps: [protectedXcode]))
+        }
+        let longest = start + String(repeating: "a", count: 1024 - start.utf8.count)
+        #expect(protection(of: longest) == protectedXcode.path)
+        #expect(protection(of: longest + "a") == nil)
+        // What somebody would write who wants the guard to be busy.
+        #expect(protection(of: start + String(repeating: "a.app/", count: 2000)) == nil)
+    }
+
     @Test("what a process runs counts more than where it says that it was started")
     func executableFirst() {
         let notes = ProtectedApp(path: "/Applications/Notes+.app")
