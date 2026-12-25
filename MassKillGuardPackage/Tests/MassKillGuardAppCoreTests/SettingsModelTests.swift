@@ -2,6 +2,7 @@ import Foundation
 @testable import MassKillGuardAppCore
 import MassKillGuardCore
 import MassKillGuardInterface
+import System
 import Testing
 import TestingSupport
 
@@ -277,6 +278,246 @@ struct SettingsModelTests {
         fixture.change(to: configuration.policy, pendingRequest: .apply(configuration))
         #expect(settings.notice == nil)
     }
+
+    // MARK: - Protected apps
+
+    @Test("the protected apps are shown by name, and follow the settings until they are edited")
+    func protectedApps() {
+        let xcode = ProtectedApp(path: "/Nowhere/Xcode.app")
+        let chrome = ProtectedApp(path: "/Nowhere/Google Chrome.app", scope: .allProcesses)
+        let (firstMail, secondMail) = (ProtectedApp(path: "/Nowhere/1/Mail.app"), ProtectedApp(path: "/Nowhere/2/Mail.app"))
+        let fixture = Fixture(KillPolicy(protectedApps: [xcode, secondMail, chrome, firstMail]))
+        let settings = fixture.settings
+        #expect(settings.protectedApps == [chrome, firstMail, secondMail, xcode])
+        #expect(!settings.isEdited)
+
+        fixture.change(to: KillPolicy(protectedApps: [xcode]))
+        #expect(settings.protectedApps == [xcode])
+        // Something else that is edited does not stop that.
+        settings[.programLimit] = "7"
+        fixture.change(to: KillPolicy(protectedApps: [chrome]))
+        #expect(settings.protectedApps == [chrome])
+        #expect(settings.canApply)
+        settings.revert()
+
+        fixture.guardModel.show(nil)
+        settings.protectedApps = [xcode]
+        #expect(settings.protectedApps.isEmpty)
+        #expect(!settings.isEdited)
+    }
+
+    @Test("apps that were added, removed or changed can be reverted, and what is as before is no change")
+    func editingProtectedApps() throws {
+        let directory = try AppDirectory("Added.app/Contents/MacOS")
+        let (xcode, mail) = (ProtectedApp(path: "/Nowhere/Xcode.app"), ProtectedApp(path: "/Nowhere/Mail.app"))
+        let settings = Fixture(KillPolicy(protectedApps: [xcode, mail])).settings
+        let changes: [(change: () -> Void, result: [ProtectedApp])] = [
+            (
+                { #expect(settings.addProtectedApps(at: [directory.url("Added.app")]).isEmpty) },
+                [ProtectedApp(path: directory.path.appending("Added.app")), mail, xcode]
+            ),
+            ({ settings.removeProtectedApps([xcode]) }, [mail]),
+            ({ settings.setScope(.allProcesses, of: mail) }, [ProtectedApp(path: mail.path, scope: .allProcesses), xcode]),
+        ]
+        for (change, result) in changes {
+            change()
+            #expect(settings.protectedApps == result)
+            #expect(settings.isEdited)
+            #expect(settings.canApply)
+            #expect(settings.canRevert)
+            settings.revert()
+            #expect(settings.protectedApps == [mail, xcode])
+            #expect(!settings.isEdited)
+        }
+
+        settings.setScope(.allProcesses, of: mail)
+        settings.setScope(.mainProcess, of: mail)
+        #expect(!settings.isEdited)
+        settings.removeProtectedApps([mail])
+        settings.protectedApps.append(mail)
+        #expect(!settings.isEdited)
+        #expect(!settings.canApply)
+        // Not in the list.
+        settings.setScope(.allProcesses, of: ProtectedApp(path: "/Nowhere/Other.app"))
+        settings.removeProtectedApps([ProtectedApp(path: "/Nowhere/Other.app")])
+        #expect(!settings.isEdited)
+    }
+
+    @Test("neither the order of the apps nor how the path of a system app is written makes a difference")
+    func sameProtectedApps() {
+        let xcode = ProtectedApp(path: "/Nowhere/Xcode.app")
+        let apps = ["/System/Cryptexes", "/System/Volumes/Preboot/Cryptexes"].map { start in
+            ProtectedApp(path: FilePath("\(start)/App/System/Applications/Safari.app"))
+        }
+        let fixture = Fixture(KillPolicy(protectedApps: [xcode, apps[0]]))
+        let settings = fixture.settings
+        settings.protectedApps = [apps[1], xcode]
+        #expect(!settings.isEdited)
+        #expect(settings.protectedApps == [apps[0], xcode])
+
+        // Somebody else turns the list around, and later does what the user did.
+        settings.protectedApps = [apps[0]]
+        fixture.change(to: KillPolicy(protectedApps: [apps[0], xcode]))
+        #expect(settings.notice == nil)
+        #expect(settings.canApply)
+        fixture.change(to: KillPolicy(protectedApps: [apps[1]]))
+        #expect(settings.notice == nil)
+        #expect(!settings.isEdited)
+        #expect(!settings.canApply)
+    }
+
+    @Test("an app that is added twice is in the list once, with the scope that it had")
+    func addingTwice() throws {
+        let directory = try AppDirectory("Real.app/Contents/MacOS")
+        try directory.link("Link.app", to: "Real.app")
+        let path = directory.path.appending("Real.app")
+        let settings = Fixture().settings
+        #expect(settings.addProtectedApps(at: [directory.url("Real.app"), directory.url("Link.app")]).isEmpty)
+        #expect(settings.protectedApps == [ProtectedApp(path: path)])
+        settings.setScope(.allProcesses, of: ProtectedApp(path: path))
+        #expect(settings.addProtectedApps(at: [directory.url("Real.app")]).isEmpty)
+        #expect(settings.protectedApps == [ProtectedApp(path: path, scope: .allProcesses)])
+        settings.protectedApps.append(ProtectedApp(path: path))
+        #expect(settings.protectedApps == [ProtectedApp(path: path, scope: .allProcesses)])
+        #expect(settings.canApply)
+    }
+
+    @Test("an entry with the path of a link stays as somebody wrote it, until the app is added again")
+    func correctingLink() throws {
+        let directory = try AppDirectory("Real.app/Contents/MacOS", "Other.app/Contents/MacOS")
+        try directory.link("Link.app", to: "Real.app")
+        let link = ProtectedApp(path: directory.path.appending("Link.app"), scope: .allProcesses)
+        let settings = Fixture(KillPolicy(protectedApps: [link])).settings
+        #expect(settings.addProtectedApps(at: [directory.url("Other.app")]).isEmpty)
+        #expect(settings.protectedApps == [link, ProtectedApp(path: directory.path.appending("Other.app"))])
+        settings.revert()
+
+        #expect(settings.addProtectedApps(at: [directory.url("Link.app")]).isEmpty)
+        #expect(settings.protectedApps == [ProtectedApp(path: directory.path.appending("Real.app"), scope: .allProcesses)])
+        #expect(settings.protectedAppRows.map(\.remark) == [nil])
+        #expect(settings.canApply)
+    }
+
+    @Test("what is no app is not added, and the window hears of it")
+    func addingOtherFiles() throws {
+        let directory = try AppDirectory("Real.app/Contents/MacOS", "Folder")
+        let settings = Fixture().settings
+        let otherURLs = [directory.url("Folder"), directory.url("Missing.app")]
+        #expect(settings.addProtectedApps(at: otherURLs) == otherURLs)
+        #expect(!settings.isEdited)
+        #expect(settings.addProtectedApps(at: [otherURLs[0], directory.url("Real.app"), otherURLs[1]]) == otherURLs)
+        #expect(settings.protectedApps == [ProtectedApp(path: directory.path.appending("Real.app"))])
+    }
+
+    @Test("when somebody else changes the protected apps too, it says so, but not to what")
+    func conflictOfProtectedApps() {
+        let (xcode, mail) = (ProtectedApp(path: "/Nowhere/Xcode.app"), ProtectedApp(path: "/Nowhere/Mail.app"))
+        let fixture = Fixture(KillPolicy(protectedApps: [xcode]))
+        let settings = fixture.settings
+        settings.setScope(.allProcesses, of: xcode)
+        // Something else first.
+        fixture.change(to: KillPolicy(programLimit: 9, protectedApps: [xcode]))
+        guard case .changedElsewhere(let otherExplanation) = settings.notice else {
+            Issue.record("nobody hears of it: \(String(describing: settings.notice))")
+            return
+        }
+        #expect(otherExplanation.contains("What you have not edited shows the new values."))
+
+        fixture.change(to: KillPolicy(protectedApps: [xcode, mail]))
+        #expect(settings.protectedApps == [ProtectedApp(path: xcode.path, scope: .allProcesses)])
+        guard case .changedElsewhere(let explanation) = settings.notice else {
+            Issue.record("nobody hears of it: \(String(describing: settings.notice))")
+            return
+        }
+        #expect(explanation.contains("The list of protected apps is different now. Apply replaces that"))
+        #expect(!explanation.contains("Mail"))
+        #expect(settings.canApply)
+        settings.revert()
+        #expect(settings.notice == nil)
+        #expect(settings.protectedApps == [mail, xcode])
+    }
+
+    @Test("when somebody else changes the protected apps and the user something else, the new list shows")
+    func protectedAppsChangedElsewhere() {
+        let fixture = Fixture()
+        let settings = fixture.settings
+        settings[.programLimit] = "7"
+        let app = ProtectedApp(path: "/Nowhere/Xcode.app")
+        fixture.change(to: KillPolicy(protectedApps: [app]))
+        #expect(settings.protectedApps == [app])
+        guard case .changedElsewhere(let explanation) = settings.notice else {
+            Issue.record("nobody hears of it: \(String(describing: settings.notice))")
+            return
+        }
+        #expect(explanation.contains("What you have not edited shows the new values."))
+    }
+
+    @Test("while the protected apps wait for the password, nobody can change them")
+    func protectedAppsWhileApplying() throws {
+        let directory = try AppDirectory("Real.app/Contents/MacOS")
+        let app = ProtectedApp(path: "/Nowhere/Xcode.app")
+        let fixture = Fixture()
+        fixture.change(to: KillPolicy(protectedApps: [app]), pendingRequest: .apply(GuardConfiguration()))
+        let settings = fixture.settings
+        #expect(settings.addProtectedApps(at: [directory.url("Real.app")]).isEmpty)
+        settings.setScope(.allProcesses, of: app)
+        settings.removeProtectedApps([app])
+        #expect(settings.protectedApps == [app])
+        #expect(!settings.isEdited)
+    }
+
+    @Test("only the protected apps that were edited are applied, and every path as it was written")
+    func applyingProtectedApps() async throws {
+        let safari = ProtectedApp(path: "/System/Cryptexes/App/System/Applications/Safari.app")
+        let (xcode, mail) = (ProtectedApp(path: "/Nowhere/Xcode.app"), ProtectedApp(path: "/Nowhere/Mail.app"))
+        var status = GuardStatus.fixture(mode: .observe)
+        status.configuration.policy.protectedApps = [xcode, safari, mail]
+        let fake = FakeExtension(status: status)
+        let (fixture, settings) = try await connect(to: fake)
+
+        settings[.programLimit] = "7"
+        let isFirstDone = try await settings.apply()
+        #expect(isFirstDone)
+        var firstExpectation = status.configuration
+        firstExpectation.policy.programLimit = 7
+        #expect(fake.requests.values == [.apply(firstExpectation, authorization: Data([1]))])
+
+        settings.removeProtectedApps([mail])
+        let isSecondDone = try await settings.apply()
+        #expect(isSecondDone)
+        var secondExpectation = firstExpectation
+        secondExpectation.policy.protectedApps = [safari, xcode]
+        #expect(fake.requests.values.last == .apply(secondExpectation, authorization: Data([1])))
+        #expect(settings.protectedApps == [safari, xcode])
+        #expect(!settings.isEdited)
+        #expect(fixture.model.status?.configuration == secondExpectation)
+    }
+
+    @Test("the window tells which apps are not protected, and why")
+    func protectedAppRows() throws {
+        let directory = try AppDirectory("Real-1.2.app/Contents/MacOS")
+        try directory.link("Link.app", to: "Real-1.2.app")
+        let link = directory.path.appending("Link.app")
+        let rows = Fixture(KillPolicy(protectedApps: [
+            ProtectedApp(path: directory.path.appending("Real-1.2.app"), scope: .allProcesses),
+            ProtectedApp(path: link),
+            ProtectedApp(path: "/Nowhere/Notes+.app"),
+            ProtectedApp(path: "/Nowhere/a\u{1B}[2J.app"),
+        ])).settings.protectedAppRows
+        #expect(rows.count == 4)
+        let rowsByName = Dictionary(uniqueKeysWithValues: rows.map { ($0.name, $0) })
+        #expect(rowsByName["Real-1.2"]?.remark == nil)
+        #expect(rowsByName["Real-1.2"]?.scope == .allProcesses)
+        #expect(rowsByName["Real-1.2"]?.isGone == false)
+        #expect(rowsByName["Link"]?.remark == "Not protected, because \(link) is not its real path. Add it again.")
+        #expect(rowsByName["Link"]?.isGone == false)
+        #expect(rowsByName["Notes+"]?.remark == "Not at /Nowhere/Notes+.app any more")
+        #expect(rowsByName["Notes+"]?.scope == .mainProcess)
+        #expect(rowsByName["Notes+"]?.isGone == true)
+        #expect(rowsByName["a\\u{1b}[2J"]?.remark == "Not at /Nowhere/a\\u{1b}[2J.app any more")
+    }
+
+    // MARK: - The extension
 
     @Test("only a copy of the app that has an extension can remove it, and only once")
     func removal() {

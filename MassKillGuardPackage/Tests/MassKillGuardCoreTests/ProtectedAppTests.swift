@@ -62,6 +62,14 @@ struct ProtectedAppTests {
         #expect(!app.protects(FilePath("\(ofExecutable)/App/System/Applications/Other.app/Contents/MacOS/Safari")))
     }
 
+    @Test("the place of an app on the data volume means the same as the usual one")
+    func dataVolume() {
+        let app = ProtectedApp(path: "/System/Volumes/Data/Applications/Xcode.app")
+        #expect(app.canonicalPath == "/Applications/Xcode.app")
+        #expect(app.protects("/Applications/Xcode.app/Contents/MacOS/Xcode"))
+        #expect(!ProtectedApp(path: "/System/Volumes/Data2/Xcode.app").protects("/Xcode.app/Contents/MacOS/Xcode"))
+    }
+
     // MARK: - Settings
 
     @Test("a policy comes back from its text as it was")

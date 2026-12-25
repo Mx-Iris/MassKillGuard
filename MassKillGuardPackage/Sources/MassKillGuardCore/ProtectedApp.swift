@@ -69,8 +69,14 @@ extension ProtectedApp {
 
     /// Apps such as Safari are on a volume of their own. The system tells their
     /// place in two ways, and which one it takes differs between processes.
+    ///
+    /// Folders such as `/Applications` really are on the data volume. The system
+    /// never tells that of a process, but people can write it.
     private static func canonicalPath(of path: FilePath) -> FilePath {
         var remainder = path.lexicallyNormalized()
+        if remainder.removePrefix("/System/Volumes/Data") {
+            remainder = FilePath("/").appending(remainder.components)
+        }
         guard remainder.removePrefix("/System/Cryptexes") else {
             return remainder
         }

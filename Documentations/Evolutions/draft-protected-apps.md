@@ -113,6 +113,8 @@
 | `MassKillGuardAppCoreTests/EventDetailsTests`、`EventNotificationTests`，`MassKillGuardEngineTests/SettingsChangeTests` | 修改 | 行为清单里的各条 | — | 3 |
 | `MassKillGuardAppCore/SettingsModel.swift` · `SettingsModel` | 修改 | 加 `protectedApps`，编辑、还原、别处改过的提示都和其他项一样 | 设置窗口的数据 | 4 |
 | `MassKillGuardAppCore/ProtectedApp+Bundle.swift` | 新增 | 从用户选的文件得到 `ProtectedApp`，换成真实路径 | Safari 这类是符号链接 | 4 |
+| `MassKillGuardAppCore/ProtectedAppRow.swift` · `ProtectedAppRow` | 新增 | 窗口里一行的名字、范围与备注 | 不依赖界面，能单独测 | 4 |
+| `MassKillGuardInterface/ProtectedAppPlace.swift` · `ProtectedAppPlace` | 新增 | App 在原处、不在了、还是写成了符号链接 | `status` 与窗口共用一份判断 | 4 |
 | `MassKillGuardAppCoreTests/SettingsModelTests`、`ProtectedAppBundleTests` | 修改 / 新增 | 行为清单里的各条 | — | 4 |
 | `MassKillGuard/Settings/ProtectedAppsViewController.swift` · `ProtectedAppsViewController`、`ProtectedAppCellView` | 新增 | 名单、添加、移除、选范围、从访达拖进来 | 界面 | 5 |
 | `MassKillGuard/Settings/SettingsViewController.swift` | 修改 | 多一张卡片放名单；改信号层的说明文字 | 界面 | 5 |
@@ -257,7 +259,7 @@ public struct ProtectedApp: Codable, Hashable, Sendable {
 
 - 手写编码：`path` 存成普通字符串，好让人直接改 JSON；`scope` 缺了当 `mainProcess`。
 - `isMainExecutable`：去掉 App 的路径后，剩下的正好是 `Contents/MacOS/<名字>`；在 Mac 上运行的 iPhone App 是 `Wrapper/<名字>.app/<名字>`。
-- 比对前两边都把开头的 `/System/Cryptexes/` 换成 `/System/Volumes/Preboot/Cryptexes/`。
+- 比对前两边都把开头的 `/System/Cryptexes/` 换成 `/System/Volumes/Preboot/Cryptexes/`，把 `/System/Volumes/Data/` 去掉。
 - 用 App 自己的路径当前缀来比，不用 `ProgramIdentity`，这样 Xcode 里的「模拟器」也能单独保护。
 
 规则：
@@ -296,6 +298,12 @@ public struct KillPolicy: Codable, Equatable, Sendable {
 extension SettingsModel {
     /// The protected apps, as the user has edited them, in the order of their names.
     public var protectedApps: [ProtectedApp] { get set }
+    /// What the window shows about them. Looks for each of them on the disk.
+    public var protectedAppRows: [ProtectedAppRow] { get }
+    /// - Returns: The URLs that do not lead to an app.
+    public func addProtectedApps(at urls: [URL]) -> [URL]
+    public func removeProtectedApps(_ apps: [ProtectedApp])
+    public func setScope(_ scope: ProtectedApp.Scope, of app: ProtectedApp)
 }
 
 extension ProtectedApp {
@@ -356,7 +364,7 @@ extension ProtectedApp {
    - 行为：密码框最先写不再保护谁；范围缩小也算损失；路径里有怪字符或太长时仍看得出是哪个 App；通知和详情点名是哪个，不说「Mass kill」；`herdr server` 用同样的说法
    - 验收：单元测试 → 退出码 0；`check-app.zsh --output` 写出的通知文字里有 `Protected program not ended`
    - 证据：单元测试同步骤 1；`check-app.zsh vm@… --output …` → 退出码 0，26 项 PASS，`notification-protected-signal.txt` 写着 `Protected program not ended` 与 `kill 4711 was about to end Xcode.`
-4. **设置窗口的模型** —— `SettingsModel`、`ProtectedApp.init?(at:)`
+4. **设置窗口的模型**（待验证） —— `SettingsModel`、`ProtectedApp.init?(at:)`
    - 依赖：步骤 1
    - 行为：加、删、改范围之后能还原；同一个 App 加两次只有一项；选中符号链接时存真实位置；选的不是 App 时不加；别处改了名单时提示；没改过的名单跟着新值走
    - 验收：单元测试 → 退出码 0，其中一项用系统的 `/Applications/Safari.app`

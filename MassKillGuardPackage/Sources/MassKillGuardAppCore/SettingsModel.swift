@@ -1,7 +1,8 @@
-import Foundation
-import MassKillGuardCore
+public import Foundation
+public import MassKillGuardCore
 public import MassKillGuardInterface
 public import Observation
+import System
 
 /// What the settings window shows, and what the user has entered there.
 ///
@@ -62,6 +63,7 @@ public final class SettingsModel {
     /// What the user has entered, without what is the same as the setting.
     private var editedTexts: [Field: String] = [:]
     private var editedSignalMode: GuardConfiguration.SignalMode?
+    private var editedProtectedApps: [ProtectedApp]?
     /// The settings that the user saw when they began to edit.
     private var originalConfiguration: GuardConfiguration?
 
@@ -138,16 +140,22 @@ public final class SettingsModel {
             return .invalidFile(reason: reason)
         }
         // While the user applies the settings, it is them who changes something.
-        guard isEdited, !isApplying, let originalConfiguration, currentConfiguration != originalConfiguration else {
+        guard isEdited, !isApplying, let originalConfiguration,
+              Self.areDifferent(currentConfiguration, originalConfiguration) else {
             return nil
         }
-        let losses = Field.allCases.compactMap { field -> String? in
+        var losses = Field.allCases.compactMap { field -> String? in
             let text = Self.text(of: field, in: currentConfiguration)
             guard let editedText = editedTexts[field], text != editedText,
                   text != Self.text(of: field, in: originalConfiguration) else {
                 return nil
             }
             return "\(field.title) is now \(text.isEmpty ? "empty" : "“\(text)”")."
+        }
+        if changedProtectedApps(from: currentConfiguration) != nil,
+           !Self.areSame(currentConfiguration.policy.protectedApps, originalConfiguration.policy.protectedApps) {
+            // Without the list itself, which can be long.
+            losses.append("The list of protected apps is different now.")
         }
         let beginning = "The settings were changed somewhere else in the meantime."
         return .changedElsewhere(explanation: losses.isEmpty
@@ -160,9 +168,10 @@ public final class SettingsModel {
     /// Whether the window shows anything else than the settings that apply.
     public var isEdited: Bool {
         guard let currentConfiguration else {
-            return !editedTexts.isEmpty || editedSignalMode != nil
+            return !editedTexts.isEmpty || editedSignalMode != nil || editedProtectedApps != nil
         }
         return signalMode != currentConfiguration.signalMode
+            || changedProtectedApps(from: currentConfiguration) != nil
             || editedTexts.contains { field, text in text != Self.text(of: field, in: currentConfiguration) }
     }
 
@@ -185,6 +194,7 @@ public final class SettingsModel {
     public func revert() {
         editedTexts = [:]
         editedSignalMode = nil
+        editedProtectedApps = nil
         originalConfiguration = nil
     }
 
@@ -211,7 +221,7 @@ public final class SettingsModel {
             return
         }
         change(currentConfiguration)
-        if editedTexts.isEmpty, editedSignalMode == nil {
+        if editedTexts.isEmpty, editedSignalMode == nil, editedProtectedApps == nil {
             originalConfiguration = nil
         } else if originalConfiguration == nil {
             originalConfiguration = currentConfiguration
@@ -226,6 +236,9 @@ public final class SettingsModel {
             return nil
         }
         configuration.signalMode = signalMode
+        if let apps = changedProtectedApps(from: configuration) {
+            configuration.policy.protectedApps = apps
+        }
         do throws(InvalidText) {
             for (field, text) in editedTexts {
                 try Self.enter(text, as: field, into: &configuration)
@@ -234,6 +247,115 @@ public final class SettingsModel {
             return nil
         }
         return configuration.problem == nil ? configuration : nil
+    }
+
+    // MARK: - Protected apps
+
+    /// The protected apps, as the user has edited them, in the order of their names.
+    ///
+    /// Of several entries for the same app only the first one is taken. Neither the
+    /// order nor the way in which a path is written counts as a change.
+    public var protectedApps: [ProtectedApp] {
+        get {
+            let apps = editedProtectedApps ?? currentConfiguration?.policy.protectedApps ?? []
+            return apps.sorted { first, second in
+                switch ProtectedAppText.name(of: first).localizedStandardCompare(ProtectedAppText.name(of: second)) {
+                case .orderedAscending: true
+                case .orderedDescending: false
+                case .orderedSame: first.path.string < second.path.string
+                }
+            }
+        }
+        set {
+            var knownPaths: Set<FilePath> = []
+            let apps = newValue.filter { knownPaths.insert($0.canonicalPath).inserted }
+            edit { editedProtectedApps = Self.areSame(apps, $0.policy.protectedApps) ? nil : apps }
+        }
+    }
+
+    /// What the window shows about the protected apps, in the same order. Looks for
+    /// each of them on the disk every time.
+    public var protectedAppRows: [ProtectedAppRow] {
+        protectedApps.map { ProtectedAppRow($0) }
+    }
+
+    /// Adds the apps that the user has chosen. One that is in the list already keeps
+    /// its scope.
+    ///
+    /// - Returns: The URLs that do not lead to an app.
+    public func addProtectedApps(at urls: [URL]) -> [URL] {
+        guard isEditable else {
+            return []
+        }
+        var apps = protectedApps
+        var otherURLs: [URL] = []
+        for url in urls {
+            if let app = ProtectedApp(at: url) {
+                Self.add(app, to: &apps)
+            } else {
+                otherURLs.append(url)
+            }
+        }
+        protectedApps = apps
+        return otherURLs
+    }
+
+    /// Takes apps out of the list.
+    public func removeProtectedApps(_ apps: [ProtectedApp]) {
+        guard isEditable else {
+            return
+        }
+        let paths = Set(apps.map(\.canonicalPath))
+        protectedApps.removeAll { paths.contains($0.canonicalPath) }
+    }
+
+    /// Changes which processes of an app in the list are protected.
+    public func setScope(_ scope: ProtectedApp.Scope, of app: ProtectedApp) {
+        guard isEditable else {
+            return
+        }
+        protectedApps = protectedApps.map { entry in
+            entry.canonicalPath == app.canonicalPath ? ProtectedApp(path: entry.path, scope: scope) : entry
+        }
+    }
+
+    private static func add(_ app: ProtectedApp, to apps: inout [ProtectedApp]) {
+        // Somebody may have written the path of a link into the file. Such an entry
+        // never matches, so this one takes its place.
+        let ineffectiveApps = apps.filter { entry in
+            entry.canonicalPath != app.canonicalPath
+                && ProtectedApp(at: URL(filePath: entry.path.string))?.canonicalPath == app.canonicalPath
+        }
+        apps.removeAll { ineffectiveApps.contains($0) }
+        if !apps.contains(where: { $0.canonicalPath == app.canonicalPath }) {
+            apps.append(ProtectedApp(path: app.path, scope: ineffectiveApps.first?.scope ?? app.scope))
+        }
+    }
+
+    /// The apps that the user has entered, or `nil` when they are the same as in
+    /// the settings.
+    private func changedProtectedApps(from configuration: GuardConfiguration) -> [ProtectedApp]? {
+        guard let editedProtectedApps, !Self.areSame(editedProtectedApps, configuration.policy.protectedApps) else {
+            return nil
+        }
+        return editedProtectedApps
+    }
+
+    /// Whether two lists protect the same, however they are ordered and written.
+    private static func areSame(_ first: [ProtectedApp], _ second: [ProtectedApp]) -> Bool {
+        func comparable(_ apps: [ProtectedApp]) -> Set<ProtectedApp> {
+            Set(apps.map { ProtectedApp(path: $0.canonicalPath, scope: $0.scope) })
+        }
+        return comparable(first) == comparable(second)
+    }
+
+    /// Whether two settings are different in more than how their apps are written.
+    private static func areDifferent(_ first: GuardConfiguration, _ second: GuardConfiguration) -> Bool {
+        var second = second
+        if areSame(first.policy.protectedApps, second.policy.protectedApps) {
+            second.policy.protectedApps = first.policy.protectedApps
+        }
+        return first != second
     }
 
     // MARK: - Texts

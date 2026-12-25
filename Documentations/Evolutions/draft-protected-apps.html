@@ -433,6 +433,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td><code>MassKillGuardAppCoreTests/EventDetailsTests</code>、<code>EventNotificationTests</code>，<code>MassKillGuardEngineTests/SettingsChangeTests</code></td><td><span class="tag tag-changed">修改</span></td><td>行为清单里的各条</td><td>—</td><td class="numeric">3</td></tr>
       <tr><td><code>MassKillGuardAppCore/SettingsModel.swift</code> · <code>SettingsModel</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>protectedApps</code>，编辑、还原、别处改过的提示都和其他项一样</td><td>设置窗口的数据</td><td class="numeric">4</td></tr>
       <tr><td><code>MassKillGuardAppCore/ProtectedApp+Bundle.swift</code></td><td><span class="tag tag-added">新增</span></td><td>从用户选的文件得到 <code>ProtectedApp</code>，换成真实路径</td><td>Safari 这类是符号链接</td><td class="numeric">4</td></tr>
+      <tr><td><code>MassKillGuardAppCore/ProtectedAppRow.swift</code> · <code>ProtectedAppRow</code></td><td><span class="tag tag-added">新增</span></td><td>窗口里一行的名字、范围与备注</td><td>不依赖界面，能单独测</td><td class="numeric">4</td></tr>
+      <tr><td><code>MassKillGuardInterface/ProtectedAppPlace.swift</code> · <code>ProtectedAppPlace</code></td><td><span class="tag tag-added">新增</span></td><td>App 在原处、不在了、还是写成了符号链接</td><td><code>status</code> 与窗口共用一份判断</td><td class="numeric">4</td></tr>
       <tr><td><code>MassKillGuardAppCoreTests/SettingsModelTests</code>、<code>ProtectedAppBundleTests</code></td><td><span class="tag tag-changed">修改</span> <span class="tag tag-added">新增</span></td><td>行为清单里的各条</td><td>—</td><td class="numeric">4</td></tr>
       <tr><td><code>MassKillGuard/Settings/ProtectedAppsViewController.swift</code> · <code>ProtectedAppsViewController</code>、<code>ProtectedAppCellView</code></td><td><span class="tag tag-added">新增</span></td><td>名单、添加、移除、选范围、从访达拖进来</td><td>界面</td><td class="numeric">5</td></tr>
       <tr><td><code>MassKillGuard/Settings/SettingsViewController.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>多一张卡片放名单；改信号层的说明文字</td><td>界面</td><td class="numeric">5</td></tr>
@@ -473,7 +475,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <ul>
         <li>手写编码：<code>path</code> 存成普通字符串，好让人直接改 JSON；<code>scope</code> 缺了当 <code>mainProcess</code>。</li>
         <li><code>isMainExecutable</code>：去掉 App 的路径后，剩下的正好是 <code>Contents/MacOS/&lt;名字&gt;</code>；在 Mac 上运行的 iPhone App 是 <code>Wrapper/&lt;名字&gt;.app/&lt;名字&gt;</code>。</li>
-        <li>比对前两边都把开头的 <code>/System/Cryptexes/</code> 换成 <code>/System/Volumes/Preboot/Cryptexes/</code>。</li>
+        <li>比对前两边都把开头的 <code>/System/Cryptexes/</code> 换成 <code>/System/Volumes/Preboot/Cryptexes/</code>，把 <code>/System/Volumes/Data/</code> 去掉。</li>
         <li>用 App 自己的路径当前缀来比，不用 <code>ProgramIdentity</code>，这样 Xcode 里的「模拟器」也能单独保护。</li>
       </ul>
     </div>
@@ -507,6 +509,12 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <pre><code><span class="token-keyword">extension</span> <span class="token-type">SettingsModel</span> {
     <span class="token-comment">/// The protected apps, as the user has edited them, in the order of their names.</span>
     <span class="token-keyword">public var</span> protectedApps: [<span class="token-type">ProtectedApp</span>] { <span class="token-keyword">get set</span> }
+    <span class="token-comment">/// What the window shows about them. Looks for each of them on the disk.</span>
+    <span class="token-keyword">public var</span> protectedAppRows: [<span class="token-type">ProtectedAppRow</span>] { <span class="token-keyword">get</span> }
+    <span class="token-comment">/// - Returns: The URLs that do not lead to an app.</span>
+    <span class="token-keyword">public func</span> addProtectedApps(at urls: [<span class="token-type">URL</span>]) -&gt; [<span class="token-type">URL</span>]
+    <span class="token-keyword">public func</span> removeProtectedApps(_ apps: [<span class="token-type">ProtectedApp</span>])
+    <span class="token-keyword">public func</span> setScope(_ scope: <span class="token-type">ProtectedApp.Scope</span>, of app: <span class="token-type">ProtectedApp</span>)
 }
 
 <span class="token-keyword">extension</span> <span class="token-type">ProtectedApp</span> {
@@ -616,7 +624,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <li>证据：单元测试同步骤 1；<code>check-app.zsh vm@… --output …</code> → 退出码 0，26 项 PASS，<code>notification-protected-signal.txt</code> 写着 <code>Protected program not ended</code> 与 <code>kill 4711 was about to end Xcode.</code></li>
       </ul>
     </li>
-    <li><strong>设置窗口的模型</strong> —— <code>SettingsModel</code>、<code>ProtectedApp.init?(at:)</code>
+    <li><strong>设置窗口的模型</strong>（待验证） —— <code>SettingsModel</code>、<code>ProtectedApp.init?(at:)</code>
       <ul>
         <li>依赖：步骤 1</li>
         <li>行为：加、删、改范围之后能还原；同一个 App 加两次只有一项；选中符号链接时存真实位置；选的不是 App 时不加；别处改了名单时提示；没改过的名单跟着新值走</li>
