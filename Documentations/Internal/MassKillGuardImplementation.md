@@ -211,10 +211,10 @@ app 每次启动都会检查扩展在不在，不在就装。不记下「用户�
 
 ### 20. 用团队证书签名时的规矩
 
-设计与调研见[提案](../Evolutions/draft-developer-signing.md)。代码里看不出来的几处：
+设计与调研见[提案](../Evolutions/0004-developer-signing.md)。代码里看不出来的几处：
 
 - **命令行不带 Endpoint Security 权限。** 单个可执行文件嵌不了描述文件，带着它会一启动就被杀。要用隐藏的 `daemon` 跑检查，得像 `run-virtual-machine-checks.zsh` 那样自己临时签名，而且只能在关了 SIP 的虚拟机里。
-- **装之前先查描述文件和设备。** 描述文件不允许的程序，系统在启动时直接杀掉、不说原因；等装完才发现，旧扩展已经没了。
+- **装之前先查描述文件**：允不允许程序声明的权限、含不含这台 Mac、过没过期。差一样，系统就在启动时直接杀掉它、不说原因，关了 SIP 也一样；等装完才发现，旧扩展已经没了。权限逐项比较程序签名里的声明和描述文件里的值，只看 `com.apple.developer.` 开头的，要 Apple 批的都在这里面。
 - **换签名时先移除旧扩展，再放新 app。** 系统按团队加标识符认扩展，能移除旧扩展的只有旧 app，顺序反了就再也移除不掉。
 - **扩展只接受同一团队的连接**（`CodeSignature`，在 `main.swift` 里加到监听上）。它只防冒充：app 没有开 hardened runtime，同一用户的程序能钻进去，所以密码核验不能因此去掉。
 - **Release 不带 `get-task-allow`**（`CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO`）。Xcode 默认给开发签名加上它，别的程序就能像调试器一样控制 app。

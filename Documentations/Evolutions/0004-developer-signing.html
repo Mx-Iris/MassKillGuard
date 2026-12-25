@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 用开发证书签名</title>
+<title>0004 - 用开发证书签名</title>
 <style id="proposal-page-style">
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
@@ -177,13 +177,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 用开发证书签名</h1>
+  <p class="eyebrow"><span class="crumb">MassKillGuard</span><span class="crumb">Evolutions</span><span class="crumb">0004</span></p>
+  <h1><span class="proposal-number">0004</span> 用开发证书签名</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-25</dd></div>
     <div><dt>项目类型</dt><dd>app</dd></div>
-    <div><dt>原文</dt><dd><code>draft-developer-signing.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0004-developer-signing.md</code></dd></div>
   </dl>
 </header>
 
@@ -220,7 +220,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <rect class="group" x="10" y="10" width="300" height="170" rx="10"/><text class="group-label" x="22" y="30">install.sh: build</text><rect class="box-changed" x="25" y="42" width="270" height="44" rx="6"/><text x="35" y="60">signed by the team</text><text class="caption" x="35" y="77">xcodebuild -allowProvisioningUpdates</text><rect class="box-added" x="25" y="112" width="270" height="44" rx="6"/><text x="35" y="130">--ad-hoc</text><text class="caption" x="35" y="147">CODE_SIGNING_ALLOWED=NO</text>
 <rect class="group" x="350" y="10" width="640" height="450" rx="10"/><text class="group-label" x="362" y="30">install.sh: install</text>
 <rect class="box-added" x="365" y="77" width="170" height="44" rx="6"/><text x="375" y="95">teamOf(app)</text><text class="caption" x="375" y="112">who has signed it?</text>
-<rect class="box-added" x="600" y="42" width="375" height="44" rx="6"/><text x="610" y="60">checkCertificate, checkProfile</text><text class="caption" x="610" y="77">this Mac registered? expired? what day?</text>
+<rect class="box-added" x="600" y="42" width="375" height="44" rx="6"/><text x="610" y="60">checkCertificate, checkEntitlements, checkProfile</text><text class="caption" x="610" y="77">claims allowed? this Mac registered? expired?</text>
 <rect class="box-changed" x="600" y="112" width="375" height="44" rx="6"/><text x="610" y="130">codesign --sign -</text><text class="caption" x="610" y="147">only when SIP is off</text>
 <rect class="box-added" x="600" y="200" width="375" height="44" rx="6"/><text x="610" y="218">otherExtensionIsInstalled(team)</text><text class="caption" x="610" y="235">the installed one is of another team, or of none</text>
 <rect class="box-added" x="600" y="270" width="375" height="44" rx="6"/><text x="610" y="288">removeExtension</text><text class="caption" x="610" y="305">old app --deactivate, password on the screen</text>
@@ -249,11 +249,11 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h2>提议方案</h2>
 <p><strong>编译</strong>：<code>install.sh</code> 默认让 Xcode 自动签名，描述文件由 Xcode 生成或更新。Release 去掉调试用的 <code>get-task-allow</code> 权限，免得别的程序借它钻进 app。命令行用同一张证书签，不带任何权限。证书按哈希选，因为续期后会有两张同名的。</p>
 <p><strong>安装</strong>：看拿到的成品是谁签的，再决定怎么做。</p>
-<ul><li>有团队：原样安装，不重签。动系统之前先查描述文件：这台 Mac 在不在设备清单里、过没过期。不查的话，装完扩展起不来，系统也不说原因，而旧扩展已经没了。</li><li>没有团队：和以前一样，在要装的那台做临时签名，并要求 SIP 关着。</li></ul>
+<ul><li>有团队：原样安装，不重签。动系统之前先查描述文件：程序声明的权限它是不是都允许、这台 Mac 在不在设备清单里、过没过期。不查的话，装完扩展起不来，系统也不说原因，而旧扩展已经没了。</li><li>没有团队：和以前一样，在要装的那台做临时签名，并要求 SIP 关着。</li></ul>
 <p><strong>换签名</strong>：已装的扩展属于另一个团队（或没有团队）时，先用旧 app 弹密码框移除旧扩展，确认停了再装新的。取消密码框就什么都不改。同一团队之间的更新不受影响，仍然不用再允许。</p>
 <p><strong>连接</strong>：扩展自己由团队签名时，只接受同一团队签的程序。密码核验照旧，它挡的是另一件事：这一条只防冒充，不能防住钻进 app 里的程序。</p>
 <h3>非目标</h3>
-<ul><li>不公证、不用 Developer ID 发布：权限只批了开发用途，只给用户自己的机器用。</li><li>不在菜单里提醒快到期：先由安装时的提示和 README 说明，见后续项。</li><li>不把虚拟机登记进团队：检查仍用临时签名，能测到的都一样。</li></ul>
+<ul><li>不公证、不用 Developer ID 发布：权限只批了开发用途。发布另起提案，见后续项。</li><li>不在菜单里提醒快到期：先由安装时的提示和 README 说明，见后续项。</li><li>不把虚拟机登记进团队：检查仍用临时签名，能测到的都一样。</li></ul>
 </section>
 
 <section id="map">
@@ -264,7 +264,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <tr><td><code>MassKillGuardExtension/main.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>有团队时给监听加上条件，并记进日志</td><td>同上</td><td>1</td></tr>
 <tr><td><code>MassKillGuardPackage/Tests/MassKillGuardEngineTests/CodeSignatureTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>条件写得对不对、系统程序没有团队</td><td>测试</td><td>1</td></tr>
 <tr><td><code>MassKillGuardPackage/Tests/MassKillGuardEngineTests/InstalledExtensionTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>别的团队连不上，但仍算「扩展在」</td><td>测试</td><td>1</td></tr>
-<tr><td><code>install.sh</code></td><td><span class="tag tag-changed">修改</span></td><td>默认用证书编译，<code>--ad-hoc</code>，查描述文件与到期日，换签名时先移除旧扩展</td><td>安装流程</td><td>2</td></tr>
+<tr><td><code>install.sh</code></td><td><span class="tag tag-changed">修改</span></td><td>默认用证书编译，<code>--ad-hoc</code>，查描述文件的权限、设备与到期日，换签名时先移除旧扩展</td><td>安装流程</td><td>2</td></tr>
 <tr><td><code>Scripts/check-installation.zsh</code>、<code>Scripts/check-app.zsh</code></td><td><span class="tag tag-changed">修改</span></td><td>编译时加 <code>--ad-hoc</code></td><td>虚拟机没登记进团队</td><td>2</td></tr>
 <tr><td><code>README.md</code>、使用指南、实现说明</td><td><span class="tag tag-changed">修改</span></td><td>更正「没有权限」，写清两种签名</td><td>说法过时</td><td>3</td></tr>
 </tbody></table></div>
@@ -319,7 +319,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <section id="steps">
   <h2>落地步骤</h2>
-<ol><li><strong>工程签名与连接条件</strong> —— 改动地图前五行<ul><li>行为：别的团队签的程序连不上扩展</li><li>行为：连不上的一方仍知道扩展在运行</li><li>行为：没有团队签名的扩展照旧谁都能连</li></ul></li><li><strong>安装脚本</strong> —— <code>install.sh</code> 与两个检查脚本<ul><li>行为：团队签的成品原样安装，装完说明到哪天为止</li><li>行为：这台 Mac 不在描述文件里时，什么都不改就停下</li><li>行为：已装的扩展属于另一个团队时，先移除它再装</li><li>行为：临时签名的安装、更新、拒绝旧版本和以前一样</li></ul></li><li><strong>文档与换装</strong> —— README、指南、实现说明；在 Ultra 上从临时签名换成团队签名</li></ol>
+<ol><li><strong>工程签名与连接条件</strong> —— 改动地图前五行<ul><li>行为：别的团队签的程序连不上扩展</li><li>行为：连不上的一方仍知道扩展在运行</li><li>行为：没有团队签名的扩展照旧谁都能连</li></ul></li><li><strong>安装脚本</strong> —— <code>install.sh</code> 与两个检查脚本<ul><li>行为：团队签的成品原样安装，装完说明到哪天为止</li><li>行为：这台 Mac 不在描述文件里时，什么都不改就停下</li><li>行为：描述文件不允许程序声明的某项权限时，说出是哪一项，什么都不改就停下</li><li>行为：已装的扩展属于另一个团队时，先移除它再装</li><li>行为：临时签名的安装、更新、拒绝旧版本和以前一样</li></ul></li><li><strong>文档与换装</strong> —— README、指南、实现说明；在 Ultra 上从临时签名换成团队签名</li></ol>
 </section>
 
 <section id="results">
@@ -328,6 +328,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <tr><td>单元测试 380 项，其中 3 项新增</td><td>macOS 26.6.2 虚拟机</td><td>全部通过</td></tr>
 <tr><td><code>Scripts/check-installation.zsh</code>：临时签名的安装、更新、拒绝旧版本</td><td>同上</td><td>退出码 0；「第一版后台服务能工作」一项按设计跳过</td></tr>
 <tr><td>团队签的成品装到没登记的机器</td><td>同上</td><td>退出码 1，说明原因，前后状态完全一样</td></tr>
+<tr><td>故意弄坏的团队签名成品：app 或扩展的描述文件不允许它的权限、扩展没有权限声明、没有描述文件</td><td>同上</td><td>四种都是退出码 1，说出是哪个程序、哪一项权限，前后状态完全一样</td></tr>
 <tr><td>从临时签名换成团队签名</td><td>Ultra，macOS 27.2.1，SIP 关着</td><td>输密码移除旧扩展、允许新扩展后正常工作，没有要求重启</td></tr>
 </tbody></table></div>
 <p>换装之后：</p>
@@ -337,7 +338,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <section id="follow-ups">
   <h2>后续项</h2>
-<ul><li><strong>快到期时在菜单里提醒</strong>：到期后 app 和扩展都起不来，那时已经没有东西能提醒。要不要做由用户定。</li><li><strong>开着 SIP 的 Mac</strong>：可能还要给扩展「完全磁盘访问」，没有机器可试。</li></ul>
+<ul><li><strong>快到期时在菜单里提醒</strong>：到期后 app 和扩展都起不来，那时已经没有东西能提醒。要不要做由用户定。</li><li><strong>开着 SIP 的 Mac</strong>：可能还要给扩展「完全磁盘访问」，没有机器可试。</li><li><strong>发布公证版</strong>：用户已决定要做，等 Apple 批准发布用途的 Endpoint Security 权限。还缺 hardened runtime、Developer ID 签名与公证、在开着 SIP 的 Mac 上的验证，到时另起提案。</li></ul>
 </section>
 
 <section id="log">
@@ -349,6 +350,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <tr><td>2026-12-25</td><td>保留临时签名，用 <code>--ad-hoc</code> 明确选择</td><td>虚拟机没登记进团队，没有证书的机器也要能装；不自动退回，免得装上了才发现不是自己要的那种</td></tr>
 <tr><td>2026-12-25</td><td>只做开发签名，不做发布</td><td>用户确认只有开发权限，自己用就够；证书由 Xcode 自动更新，到期前重跑一次安装脚本即可</td></tr>
 <tr><td>2026-12-25</td><td>到期日取证书与描述文件里更早的</td><td>证书到期后还能不能启动没有验证，按最坏的算</td></tr>
+<tr><td>2026-12-25</td><td>安装前再核对描述文件允许的权限</td><td>用户提醒：证书签名却没有这项权限，一启动就被杀。原来只查有没有描述文件、含不含本机、过没过期，漏了这一样</td></tr>
+<tr><td>2026-12-25</td><td>发布公证版不在这份里做</td><td>用户改定要发布，但发布用途的权限还在等 Apple 批准，记为后续项</td></tr>
+<tr><td>2026-12-25</td><td>Implemented</td><td>用户决定落地。使用指南、实现说明、README 已同步；没有需要登记的新术语</td></tr>
 </tbody></table></div>
 </div></details>
 </section>

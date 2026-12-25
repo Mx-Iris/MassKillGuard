@@ -1,6 +1,6 @@
-# Draft - 用开发证书签名
+# 0004 - 用开发证书签名
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: Mx-Iris
 - **创建日期**: 2026-12-25
 - **最后更新**: 2026-12-25
@@ -57,7 +57,7 @@
 
 **安装**：看拿到的成品是谁签的，再决定怎么做。
 
-- 有团队：原样安装，不重签。动系统之前先查描述文件：这台 Mac 在不在设备清单里、过没过期。不查的话，装完扩展起不来，系统也不说原因，而旧扩展已经没了。
+- 有团队：原样安装，不重签。动系统之前先查描述文件：程序声明的权限它是不是都允许、这台 Mac 在不在设备清单里、过没过期。不查的话，装完扩展起不来，系统也不说原因，而旧扩展已经没了。
 - 没有团队：和以前一样，在要装的那台做临时签名，并要求 SIP 关着。
 
 **换签名**：已装的扩展属于另一个团队（或没有团队）时，先用旧 app 弹密码框移除旧扩展，确认停了再装新的。取消密码框就什么都不改。同一团队之间的更新不受影响，仍然不用再允许。
@@ -66,7 +66,7 @@
 
 ### 非目标
 
-- 不公证、不用 Developer ID 发布：权限只批了开发用途，只给用户自己的机器用。
+- 不公证、不用 Developer ID 发布：权限只批了开发用途。发布另起提案，见后续项。
 - 不在菜单里提醒快到期：先由安装时的提示和 README 说明，见后续项。
 - 不把虚拟机登记进团队：检查仍用临时签名，能测到的都一样。
 
@@ -79,7 +79,7 @@
 | `MassKillGuardExtension/main.swift` | 修改 | 有团队时给监听加上条件，并记进日志 | 同上 | 1 |
 | `MassKillGuardPackage/Tests/MassKillGuardEngineTests/CodeSignatureTests.swift` | 新增 | 条件写得对不对、系统程序没有团队 | 测试 | 1 |
 | `MassKillGuardPackage/Tests/MassKillGuardEngineTests/InstalledExtensionTests.swift` | 修改 | 别的团队连不上，但仍算「扩展在」 | 测试 | 1 |
-| `install.sh` | 修改 | 默认用证书编译，`--ad-hoc`，查描述文件与到期日，换签名时先移除旧扩展 | 安装流程 | 2 |
+| `install.sh` | 修改 | 默认用证书编译，`--ad-hoc`，查描述文件的权限、设备与到期日，换签名时先移除旧扩展 | 安装流程 | 2 |
 | `Scripts/check-installation.zsh`、`Scripts/check-app.zsh` | 修改 | 编译时加 `--ad-hoc` | 虚拟机没登记进团队 | 2 |
 | `README.md`、使用指南、实现说明 | 修改 | 更正「没有权限」，写清两种签名 | 说法过时 | 3 |
 
@@ -93,7 +93,9 @@ install.sh
 +   --ad-hoc                  CODE_SIGNING_ALLOWED=NO
   install
 +   teamOf(app)
-+     team     -> checkCertificate, checkProfile   (device, expiration)
++     team     -> checkCertificate                  (expiration)
++                 checkEntitlements                 (claims == profile)
++                 checkProfile                      (device, expiration)
 ~     no team  -> SIP off?, codesign --sign -
 +   otherExtensionIsInstalled(team)
 +     removeExtension         old app --deactivate, password on the screen
@@ -163,6 +165,7 @@ README 的「Requirements」与「Installation」写明两种签名；没有证�
 2. **安装脚本** —— `install.sh` 与两个检查脚本
    - 行为：团队签的成品原样安装，装完说明到哪天为止
    - 行为：这台 Mac 不在描述文件里时，什么都不改就停下
+   - 行为：描述文件不允许程序声明的某项权限时，说出是哪一项，什么都不改就停下
    - 行为：已装的扩展属于另一个团队时，先移除它再装
    - 行为：临时签名的安装、更新、拒绝旧版本和以前一样
 3. **文档与换装** —— README、指南、实现说明；在 Ultra 上从临时签名换成团队签名
@@ -174,6 +177,7 @@ README 的「Requirements」与「Installation」写明两种签名；没有证�
 | 单元测试 380 项，其中 3 项新增 | macOS 26.6.2 虚拟机 | 全部通过 |
 | `Scripts/check-installation.zsh`：临时签名的安装、更新、拒绝旧版本 | 同上 | 退出码 0；「第一版后台服务能工作」一项按设计跳过 |
 | 团队签的成品装到没登记的机器 | 同上 | 退出码 1，说明原因，前后状态完全一样 |
+| 故意弄坏的团队签名成品：app 或扩展的描述文件不允许它的权限、扩展没有权限声明、没有描述文件 | 同上 | 四种都是退出码 1，说出是哪个程序、哪一项权限，前后状态完全一样 |
 | 从临时签名换成团队签名 | Ultra，macOS 27.2.1，SIP 关着 | 输密码移除旧扩展、允许新扩展后正常工作，没有要求重启 |
 
 换装之后：
@@ -188,6 +192,7 @@ README 的「Requirements」与「Installation」写明两种签名；没有证�
 
 - **快到期时在菜单里提醒**：到期后 app 和扩展都起不来，那时已经没有东西能提醒。要不要做由用户定。
 - **开着 SIP 的 Mac**：可能还要给扩展「完全磁盘访问」，没有机器可试。
+- **发布公证版**：用户已决定要做，等 Apple 批准发布用途的 Endpoint Security 权限。还缺 hardened runtime、Developer ID 签名与公证、在开着 SIP 的 Mac 上的验证，到时另起提案。
 
 ## 决策日志
 
@@ -198,3 +203,6 @@ README 的「Requirements」与「Installation」写明两种签名；没有证�
 | 2026-12-25 | 保留临时签名，用 `--ad-hoc` 明确选择 | 虚拟机没登记进团队，没有证书的机器也要能装；不自动退回，免得装上了才发现不是自己要的那种 |
 | 2026-12-25 | 只做开发签名，不做发布 | 用户确认只有开发权限，自己用就够；证书由 Xcode 自动更新，到期前重跑一次安装脚本即可 |
 | 2026-12-25 | 到期日取证书与描述文件里更早的 | 证书到期后还能不能启动没有验证，按最坏的算 |
+| 2026-12-25 | 安装前再核对描述文件允许的权限 | 用户提醒：证书签名却没有这项权限，一启动就被杀。原来只查有没有描述文件、含不含本机、过没过期，漏了这一样 |
+| 2026-12-25 | 发布公证版不在这份里做 | 用户改定要发布，但发布用途的权限还在等 Apple 批准，记为后续项 |
+| 2026-12-25 | Implemented | 用户决定落地。使用指南、实现说明、README 已同步；没有需要登记的新术语 |
