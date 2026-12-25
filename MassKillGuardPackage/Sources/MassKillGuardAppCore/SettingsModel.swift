@@ -324,10 +324,13 @@ public final class SettingsModel {
 
     private static func add(_ app: ProtectedApp, to apps: inout [ProtectedApp]) {
         // Somebody may have written the path of a link into the file. Such an entry
-        // never matches, so this one takes its place.
+        // never matches, so this one takes its place. Nothing is opened to find that
+        // out: the others can be where the system would ask the user about it.
         let ineffectiveApps = apps.filter { entry in
-            entry.canonicalPath != app.canonicalPath
-                && ProtectedApp(at: URL(filePath: entry.path.string))?.canonicalPath == app.canonicalPath
+            guard case .elsewhere(let path) = ProtectedAppPlace(of: entry, readableFolders: []) else {
+                return false
+            }
+            return ProtectedApp(path: path).canonicalPath == app.canonicalPath
         }
         apps.removeAll { ineffectiveApps.contains($0) }
         if !apps.contains(where: { $0.canonicalPath == app.canonicalPath }) {

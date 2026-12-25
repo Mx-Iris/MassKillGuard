@@ -237,7 +237,7 @@ app 每次启动都会检查扩展在不在，不在就装。不记下「用户�
 
 **从临时位置运行的 App 按名字认。** 下载后没有移动过就打开的 App，实测系统从 `/private/var/folders/<两段>/T/AppTranslocation/<UUID>/d/<名字>.app/Contents/MacOS/<名字>` 运行它（App Translocation，防止 App 读到旁边被人放进去的文件），名单里存的却是原位置。原位置从这个路径里看不出来，相同的只有 App 的文件名，所以路径在这个位置里时，与名单里同名的 App 当成同一个。同名的另一份也会被护住，宁可多护。只认系统的这个位置，别处叫 `AppTranslocation` 的目录不算。
 
-**目标还按 `argv[0]` 认一次**（`KillPolicy.target`），为的是第 9 条里开着时被换掉的 App。可执行文件的路径优先，它护不住时才看 `argv[0]`，而且只看绝对路径，范围与「谁发的」的规则照旧。进程能随意改自己的 `argv[0]`，但只会让自己多受保护。
+**目标还按 `argv[0]` 认一次**（`KillPolicy.target`），为的是第 9 条里开着时被换掉的 App。可执行文件的路径优先，它护不住时才看 `argv[0]`，而且只看绝对路径，范围与「谁发的」的规则照旧。进程能随意改自己的 `argv[0]`，但只会让自己多受保护。它可以长到接近 1 MB，而查名单要看到每个 `.app` 为止的整段路径，所以比 `MAXPATHLEN` 长的一律不看，否则谁都能让守卫算上很久。
 
 发送者只按可执行文件认，**不能也看它的 `argv[0]`**：谁都能用 `exec -a` 冒充 App 的主进程，去结束它的辅助进程。代价是 App 开着时被换掉之后，旧的主进程不再算「自己」，选了 `All processes` 时，它结束自己的辅助进程会被拦，直到重新打开。
 
@@ -248,7 +248,7 @@ app 每次启动都会检查扩展在不在，不在就装。不记下「用户�
 
 读不到 `Info.plist`、没有权限这类说不清的情况，一律不说。启动后 `exec` 包外程序的 App 也认不出来，使用指南写了怎么自己试。
 
-**只在 `/Applications`、`/System` 和任何用户的 `~/Applications` 里才打开 App 的文件**（`ProtectedAppPlace.usualFolders`），判断脚本要读 `Info.plist` 和主程序的开头。名单每次显示都要查一遍，而在 `~/Downloads`、`~/Desktop`、`~/Documents` 里打开文件可能弹出系统的授权框，在网络卷上可能卡住主线程。别处的一律当作说不清。iPhone App 只用 `stat` 就认得出，不受这个限制。比较时用规范化的路径，否则 `/System/Volumes/Data/Users/…/Downloads` 会被当成在 `/System` 里。
+**只在 `/Applications`、`/System` 和任何用户的 `~/Applications` 里才打开 App 的文件**（`ProtectedAppPlace.usualFolders`），判断脚本要读 `Info.plist` 和主程序的开头。名单每次显示都要查一遍，而在 `~/Downloads`、`~/Desktop`、`~/Documents` 里打开文件可能弹出系统的授权框。网络卷的服务器没有响应时，光是查 App 在不在（`realpath`、`stat`）和取图标就会让窗口停住，这一点没有处理：扩展不查磁盘，拦截不受影响。别处的一律当作说不清。iPhone App 只用 `stat` 就认得出，不受这个限制。比较时用规范化的路径，否则 `/System/Volumes/Data/Users/…/Downloads` 会被当成在 `/System` 里。
 
 ### 26. 受保护的 App 名单
 
@@ -266,7 +266,7 @@ app 每次启动都会检查扩展在不在，不在就装。不记下「用户�
 
 - 滚动视图说不出自己的内容有多高，所以窗口高度由 `SettingsViewController.fullSize` 把上下两部分各自的高度加起来，不能直接问 `view.fittingSize`。
 - 高度与位置由 `SettingsWindowPlacement` 算，它不碰真实的屏幕，有单元测试。
-- **按标题栏所在的屏幕算，不能用 `window.screen`。** 后者看窗口的大半在哪块屏幕，而那会随窗口高度变：在一高一低两块屏幕的交界处，窗口会来回变高变矮。改高度不动顶边，所以标题栏在哪块屏幕是稳定的。标题栏不在任何屏幕上时才退回 `window.screen`。
+- **按标题栏所在的屏幕算，不能用 `window.screen`。** 后者看窗口的大半在哪块屏幕，而那会随窗口高度变：在一高一低两块屏幕的交界处，窗口会来回变高变矮。改高度不动顶边，所以标题栏在哪块屏幕是稳定的。标题栏被拖到所有屏幕之外时，取离它最近的那块，同样与窗口高度无关。
 - 系统只在窗口的大半换了屏幕时发通知，那时标题栏可能还没过去，所以窗口移动时也要看标题栏换了屏幕没有。`fitWindow()` 自己改窗口也会引出这些通知，进行中收到的一律忽略。
 - 要适应哪块屏幕从外面传进来：`InterfaceRenderer` 传「没有」，表示不限，图片才不会随屏幕变；它的 `checkSettingsWindowHeight()` 再传一块很矮的，检查窗口不超过它、内容能滚到底、`Apply…` 那一行仍在滚动区域之外。
 - 检查一个视图有没有露出来，要比它的位置，不能要求 `visibleRect` 等于 `bounds`：macOS 14 起视图默认不裁切，`visibleRect` 可以比 `bounds` 大。

@@ -1,3 +1,4 @@
+import Darwin
 package import System
 
 /// The protected apps of a policy, arranged so that an executable is looked up
@@ -71,8 +72,12 @@ package struct ProtectedAppIndex: Sendable {
     }
 
     /// The apps of the list that an executable is inside of, the innermost first.
+    ///
+    /// No real path is longer than the system allows. The first argument of a process
+    /// can be a thousand times as long, and this looks at everything before each app
+    /// in it: whoever wrote it would keep the guard busy for a minute.
     private func matches(for executablePath: FilePath) -> [Match] {
-        guard !appsByPath.isEmpty else {
+        guard !appsByPath.isEmpty, executablePath.length <= Int(MAXPATHLEN) else {
             return []
         }
         let path = ProtectedApp.canonicalPath(of: executablePath)

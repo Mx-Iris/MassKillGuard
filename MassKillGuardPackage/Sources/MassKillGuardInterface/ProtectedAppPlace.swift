@@ -33,8 +33,9 @@ package enum ProtectedAppPlace: Equatable, Sendable {
     /// - Parameter readableFolders: Where the files in an app may be opened. Elsewhere
     ///   it is only looked up which files there are, and nothing is said about scripts.
     ///   To open a file in the downloads or the documents can make the system ask the
-    ///   user for permission, and on a volume in the network it can take forever. This
-    ///   is asked each time a list of apps is shown, which is no reason for either.
+    ///   user for permission. This is asked each time a list of apps is shown, which is
+    ///   no reason for that. Even without opening anything, it waits for a volume in
+    ///   the network that does not answer.
     package init(of app: ProtectedApp, readableFolders: [FilePath] = ProtectedAppPlace.usualFolders) {
         guard let resolved = realpath(app.path.string, nil) else {
             // Whoever asks may not be able to look into the folder. That says

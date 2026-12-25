@@ -36,14 +36,11 @@ final class SettingsWindowController: XiblessWindowController<NSWindow> {
         contentWindow.center()
     }
 
-    /// The screen that has the title bar of a window, or most of the window when the
-    /// title bar is on none.
+    /// The screen that has the title bar of a window, or is closest to it.
     static func screen(of window: NSWindow) -> SettingsWindowPlacement.Screen? {
-        func describe(_ screen: NSScreen) -> SettingsWindowPlacement.Screen {
+        SettingsWindowPlacement.screen(withTitleBarOfWindowAt: window.frame, among: NSScreen.screens.map { screen in
             SettingsWindowPlacement.Screen(frame: screen.frame, visibleFrame: screen.visibleFrame)
-        }
-        return SettingsWindowPlacement.screen(withTitleBarOfWindowAt: window.frame, among: NSScreen.screens.map(describe))
-            ?? (window.screen ?? NSScreen.main).map(describe)
+        })
     }
 
     /// Opens the window in front of all others, ready for the keyboard.

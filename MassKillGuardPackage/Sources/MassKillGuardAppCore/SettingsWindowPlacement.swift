@@ -23,6 +23,13 @@ public struct SettingsWindowPlacement: Equatable, Sendable {
             frame.minX <= windowFrame.midX && windowFrame.midX < frame.maxX
                 && frame.minY < windowFrame.maxY && windowFrame.maxY <= frame.maxY
         }
+
+        /// How far the middle of the title bar of a window is from this screen, squared.
+        func distance(toTitleBarOfWindowAt windowFrame: CGRect) -> CGFloat {
+            let horizontal = max(frame.minX - windowFrame.midX, 0, windowFrame.midX - frame.maxX)
+            let vertical = max(frame.minY - windowFrame.maxY, 0, windowFrame.maxY - frame.maxY)
+            return horizontal * horizontal + vertical * vertical
+        }
     }
 
     public var windowFrame: CGRect
@@ -35,16 +42,18 @@ public struct SettingsWindowPlacement: Equatable, Sendable {
         self.screen = screen
     }
 
-    /// Finds the screen with the title bar of a window.
+    /// Finds the screen with the title bar of a window, or the one closest to it when
+    /// the user has dragged that beside all of them.
     ///
     /// The screen that has most of the window would be the wrong one: that changes
     /// with the height of the window. Between a high and a low screen, the window
     /// would get lower for one of them, and by that be on the other one, for which it
     /// would get higher again. The title bar stays where it is.
     ///
-    /// - Returns: `nil` when the title bar is on none of them.
-    public static func screen<Screens: Sequence<Screen>>(withTitleBarOfWindowAt windowFrame: CGRect, among screens: Screens) -> Screen? {
+    /// - Returns: `nil` when there are no screens.
+    public static func screen(withTitleBarOfWindowAt windowFrame: CGRect, among screens: some Collection<Screen>) -> Screen? {
         screens.first { $0.hasTitleBar(ofWindowAt: windowFrame) }
+            ?? screens.min { $0.distance(toTitleBarOfWindowAt: windowFrame) < $1.distance(toTitleBarOfWindowAt: windowFrame) }
     }
 
     /// How high the window can be without going below the Dock or the menu bar.
