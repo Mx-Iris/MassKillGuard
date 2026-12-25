@@ -22,6 +22,8 @@ public enum ProtectedAppText {
         case .asWritten: [scope]
         case .gone: [scope, "not there any more"]
         case .elsewhere(let path): ["not protected, its path has to be \(path)"]
+        case .unrecognizable(.script): ["not protected, it starts with a script"]
+        case .unrecognizable(.iPhoneApp): ["not protected, an iPhone app"]
         }
         let text = remarks.compactMap(\.self).joined(separator: ", ")
         return text.isEmpty ? name : "\(name) (\(text))"

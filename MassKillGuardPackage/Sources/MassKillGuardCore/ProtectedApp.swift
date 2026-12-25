@@ -24,38 +24,10 @@ public struct ProtectedApp: Codable, Hashable, Sendable {
         self.scope = scope
     }
 
-    /// Whether an executable is the one that the app itself runs as.
-    public func isMainExecutable(_ executablePath: FilePath) -> Bool {
-        let components = componentsInside(executablePath) ?? []
-        guard components.count == 3 else {
-            return false
-        }
-        // An app for the iPhone is wrapped in another one on the Mac.
-        return components[0] == "Contents" && components[1] == "MacOS"
-            || components[0] == "Wrapper" && components[1].extension == "app"
-    }
-
-    /// Whether a process that runs an executable is protected.
+    /// Whether a process that runs an executable is protected. To ask about several
+    /// apps or processes, use a `ProtectedAppIndex`.
     public func protects(_ executablePath: FilePath) -> Bool {
-        switch scope {
-        case .mainProcess: isMainExecutable(executablePath)
-        case .allProcesses: contains(executablePath)
-        }
-    }
-
-    /// Whether an executable is inside of the app, protected or not.
-    func contains(_ executablePath: FilePath) -> Bool {
-        componentsInside(executablePath) != nil
-    }
-
-    /// What follows the path of the app, or `nil` when the executable is not
-    /// inside of it.
-    private func componentsInside(_ executablePath: FilePath) -> [FilePath.Component]? {
-        var remainder = Self.canonicalPath(of: executablePath)
-        guard remainder.removePrefix(canonicalPath), !remainder.isEmpty else {
-            return nil
-        }
-        return Array(remainder.components)
+        ProtectedAppIndex([self]).app(protecting: executablePath) != nil
     }
 }
 
@@ -72,7 +44,7 @@ extension ProtectedApp {
     ///
     /// Folders such as `/Applications` really are on the data volume. The system
     /// never tells that of a process, but people can write it.
-    private static func canonicalPath(of path: FilePath) -> FilePath {
+    static func canonicalPath(of path: FilePath) -> FilePath {
         var remainder = path.lexicallyNormalized()
         if remainder.removePrefix("/System/Volumes/Data") {
             remainder = FilePath("/").appending(remainder.components)

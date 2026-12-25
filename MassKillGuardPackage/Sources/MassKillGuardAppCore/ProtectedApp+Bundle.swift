@@ -18,7 +18,8 @@ extension ProtectedApp {
               ),
               let path = Self.realPath(of: originalURL),
               path.extension == "app",
-              // An app for the iPhone is wrapped in another one on the Mac.
+              // An app for the iPhone is wrapped in another one on the Mac. It cannot be
+              // protected, and `ProtectedAppPlace` says so.
               Self.isDirectory(path.appending("Contents").appending("MacOS")) || Self.isDirectory(path.appending("Wrapper"))
         else {
             return nil

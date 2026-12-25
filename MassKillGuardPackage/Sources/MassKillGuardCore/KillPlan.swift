@@ -19,6 +19,7 @@ public struct KillPlan: Sendable {
         }
         let user = snapshot[process]?.effectiveUser ?? .root
         let family = Set(snapshot.lineage(of: process))
+        let protectedAppIndex = ProtectedAppIndex(policy.protectedApps)
         targets = picked.compactMap { target in
             guard target.canBeSignalled(by: user),
                   !snapshot.ancestors(of: target.identifier).contains(where: { family.contains($0.identifier) }) else {
@@ -28,7 +29,8 @@ public struct KillPlan: Sendable {
             // but ending it does the same harm.
             let path = target.executablePath ?? FilePath(target.arguments.first ?? target.shortName)
             return policy.target(
-                target.identifier, executablePath: path, arguments: target.arguments, herdrPane: target.herdrPane
+                target.identifier, executablePath: path, arguments: target.arguments, herdrPane: target.herdrPane,
+                protectedAppIndex: protectedAppIndex
             )
         }
         verdict = policy.verdict(ending: targets)

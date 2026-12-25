@@ -22,12 +22,17 @@ public struct ProtectedAppRow: Equatable, Identifiable, Sendable {
     }
 
     /// Looks for an app on the disk.
-    init(_ app: ProtectedApp) {
+    ///
+    /// - Parameter isApplied: Whether the app is in the settings that apply, with
+    ///   whatever scope.
+    init(_ app: ProtectedApp, isApplied: Bool) {
         let place = ProtectedAppPlace(of: app)
         let remark: String? = switch place {
-        case .asWritten: nil
+        case .asWritten: isApplied ? nil : "Not protected until you apply this."
         case .gone: "Not at \(app.path) any more"
         case .elsewhere: "Not protected, because \(app.path) is not its real path. Add it again."
+        case .unrecognizable(.script): "Not protected: it starts with a script."
+        case .unrecognizable(.iPhoneApp): "Not protected: iPhone apps run from another place."
         }
         self.app = app
         // Whoever makes an app chooses its name.

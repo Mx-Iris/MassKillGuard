@@ -79,8 +79,8 @@ final class SettingsCoordinator {
         alert.alertStyle = .warning
         alert.messageText = "Remove the extension?"
         alert.informativeText = """
-        After that nothing stops a mass kill on this Mac, and nothing is recorded. Your settings and the recorded events stay. \
-        macOS asks for the password of an administrator first.
+        After that nothing stops a mass kill on this Mac, the apps in “Protected Apps” are not protected any more, and nothing \
+        is recorded. Your settings and the recorded events stay. macOS asks for the password of an administrator first.
 
         You can install the extension again in this app.
         """

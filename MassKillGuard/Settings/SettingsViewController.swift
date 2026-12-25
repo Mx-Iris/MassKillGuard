@@ -4,6 +4,9 @@ import os
 
 /// The settings of the guard, which need the password, and below them what only
 /// concerns the app and works at once.
+///
+/// When the screen is too low for everything, the settings scroll. What applies them
+/// stays in sight, and so does what is below that.
 @Loggable(subsystem: "local.mass-kill-guard")
 final class SettingsViewController: XiblessViewController<NSView> {
     /// What the buttons do that has nothing to do with the settings themselves.
@@ -18,11 +21,17 @@ final class SettingsViewController: XiblessViewController<NSView> {
     }
 
     private static let contentWidth: CGFloat = 500
+    /// How far everything is from the edges of the window.
+    private static let margin: CGFloat = 20
+    /// The space between the settings and what is below them. The first part of it
+    /// scrolls along.
+    private static let footerSpacing: (scrolling: CGFloat, fixed: CGFloat) = (6, 8)
     private static let cardContentWidth = contentWidth - 2 * CardView.inset
     private static let signalModes: [GuardConfiguration.SignalMode] = [.observe, .enforce]
 
     @UIBindable private var settingsModel: SettingsModel
     private let actions: Actions
+    private let availableHeight: @MainActor (NSWindow) -> CGFloat
 
     private let noticeView = SettingsNoticeView(width: SettingsViewController.cardContentWidth)
     private lazy var noticeCardView = CardView(noticeView)
@@ -50,7 +59,7 @@ final class SettingsViewController: XiblessViewController<NSView> {
     private let progressIndicator = NSProgressIndicator()
     private let passwordLabel = NSTextField(labelWithString: "")
     private lazy var revertButton = Button(title: "Revert", target: self, action: #selector(revert))
-    private lazy var applyButton = Button(title: "Apply…", target: self, action: #selector(apply))
+    private(set) lazy var applyButton = Button(title: "Apply…", target: self, action: #selector(apply))
     private lazy var applyView = HStackView(distribution: .fill, spacing: 8) {
         progressIndicator
         passwordLabel
@@ -63,12 +72,28 @@ final class SettingsViewController: XiblessViewController<NSView> {
     private lazy var loginItemButton = Button(title: "Open System Settings", target: self, action: #selector(openLoginItemSettings))
     private lazy var removeButton = Button(title: "Remove Extension…", target: self, action: #selector(removeExtension))
 
+    /// What scrolls when there is not enough room.
+    private lazy var settingsStackView = VStackView(alignment: .leading, spacing: 14) {
+        noticeCardView.stackView.fill()
+        settingsCardView.stackView.fill()
+        protectedAppsCardView.stackView.fill()
+    }
+    private lazy var footerStackView = VStackView(alignment: .leading, spacing: 24) {
+        applyView.stackView.fill()
+        CardView(makeAppView()).stackView.fill()
+    }
+    private let scrollViewController = NSScrollViewController<NSView>(documentView: nil)
+    /// Shows where the settings are cut off.
+    private let separatorView = NSBox()
+
     /// What was logged last.
     private var loggedContents: String?
 
-    init(settingsModel: SettingsModel, actions: Actions) {
+    /// - Parameter availableHeight: Returns how high a window may be.
+    init(settingsModel: SettingsModel, actions: Actions, availableHeight: @escaping @MainActor (NSWindow) -> CGFloat) {
         self.settingsModel = settingsModel
         self.actions = actions
+        self.availableHeight = availableHeight
         super.init(viewGenerator: NSView())
     }
 
@@ -90,20 +115,7 @@ final class SettingsViewController: XiblessViewController<NSView> {
         applyView.detachesHiddenViews = true
 
         addChild(protectedAppsViewController)
-        let stackView = VStackView(alignment: .leading, spacing: 14) {
-            noticeCardView.stackView.fill()
-            settingsCardView.stackView.fill()
-            protectedAppsCardView.stackView.fill()
-            applyView.stackView.customSpacing(24).stackView.fill()
-            CardView(makeAppView()).stackView.fill()
-        }
-        // Hidden views take no room.
-        stackView.detachesHiddenViews = true
-        contentView.addSubview(stackView)
-        stackView.snp.makeConstraints { make in
-            make.edges.equalToSuperview().inset(20)
-            make.width.equalTo(Self.contentWidth)
-        }
+        layoutViews()
 
         observeSettings()
         observe { [unowned self] in showLoginItem() }
@@ -111,6 +123,57 @@ final class SettingsViewController: XiblessViewController<NSView> {
             removeButton.isEnabled = settingsModel.canRemoveExtension
             removeButton.title = settingsModel.isRemovingExtension ? "Removing…" : "Remove Extension…"
         }
+        // The window can move to a lower screen, and the Dock can get larger.
+        for name in [NSWindow.didChangeScreenNotification, NSApplication.didChangeScreenParametersNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(screenHasChanged), name: name, object: nil)
+        }
+    }
+
+    private func layoutViews() {
+        // Hidden views take no room.
+        settingsStackView.detachesHiddenViews = true
+        footerStackView.detachesHiddenViews = true
+
+        let documentView = NSView()
+        // Otherwise the controller would leave its size alone.
+        documentView.translatesAutoresizingMaskIntoConstraints = false
+        documentView.addSubview(settingsStackView)
+        settingsStackView.snp.makeConstraints { make in
+            make.top.leading.equalToSuperview().inset(Self.margin)
+            make.width.equalTo(Self.contentWidth)
+            // Not up to the margin: a scroller that is always there takes some of it.
+            make.trailing.lessThanOrEqualToSuperview()
+            make.bottom.lessThanOrEqualToSuperview().inset(Self.footerSpacing.scrolling)
+            // Too weak to stretch anything.
+            make.bottom.equalToSuperview().inset(Self.footerSpacing.scrolling).priority(1)
+        }
+        scrollViewController.documentView = documentView
+        scrollView.hasHorizontalScroller = false
+        scrollView.horizontalScrollElasticity = .none
+        separatorView.boxType = .separator
+
+        addChild(scrollViewController)
+        contentView.addSubview(scrollViewController.view)
+        contentView.addSubview(footerStackView)
+        contentView.addSubview(separatorView)
+        scrollViewController.view.snp.makeConstraints { make in
+            make.top.leading.trailing.equalToSuperview()
+            make.width.equalTo(Self.contentWidth + 2 * Self.margin)
+        }
+        footerStackView.snp.makeConstraints { make in
+            make.top.equalTo(scrollViewController.view.snp.bottom).offset(Self.footerSpacing.fixed)
+            make.leading.bottom.equalToSuperview().inset(Self.margin)
+            make.width.equalTo(Self.contentWidth)
+        }
+        separatorView.snp.makeConstraints { make in
+            make.leading.trailing.equalToSuperview()
+            make.bottom.equalTo(scrollViewController.view)
+            make.height.equalTo(1)
+        }
+    }
+
+    var scrollView: NSScrollView {
+        scrollViewController.scrollView
     }
 
     override func viewWillAppear() {
@@ -118,15 +181,48 @@ final class SettingsViewController: XiblessViewController<NSView> {
         fitWindow()
     }
 
+    /// The size in which everything shows at once.
+    var fullSize: NSSize {
+        // A scroll view does not say how large its content is.
+        let settingsHeight = Self.margin + settingsStackView.fittingSize.height + Self.footerSpacing.scrolling
+        let footerHeight = Self.footerSpacing.fixed + footerStackView.fittingSize.height + Self.margin
+        return NSSize(width: Self.contentWidth + 2 * Self.margin, height: (settingsHeight + footerHeight).rounded(.up))
+    }
+
+    /// The size for what the view shows now, as far as a window has room for it.
+    func fittingSize(in window: NSWindow) -> NSSize {
+        let fullSize = self.fullSize
+        let titleBarHeight = window.frameRect(forContentRect: NSRect(origin: .zero, size: fullSize)).height - fullSize.height
+        return NSSize(width: fullSize.width, height: min(fullSize.height, availableHeight(window) - titleBarHeight))
+    }
+
     /// Makes the window as large as what it shows now. Its constraints alone would
-    /// only make it larger, and stretch the rows when there is less to show.
-    private func fitWindow() {
+    /// leave it as it is.
+    func fitWindow() {
         guard let window = view.window else {
             return
         }
-        let size = view.fittingSize
-        if size != view.frame.size {
-            window.setContentSize(size)
+        let size = fittingSize(in: window)
+        let isScrolling = size.height < fullSize.height
+        separatorView.isHidden = !isScrolling
+        // It would bounce although there is nothing more to see.
+        scrollView.verticalScrollElasticity = isScrolling ? .automatic : .none
+        guard size != view.frame.size else {
+            return
+        }
+        let top = window.frame.maxY
+        window.setContentSize(size)
+        // The title bar stays where it is, unless the window would leave the screen.
+        var origin = NSPoint(x: window.frame.minX, y: top - window.frame.height)
+        if let visibleFrame = window.screen?.visibleFrame, origin.y < visibleFrame.minY {
+            origin.y = visibleFrame.minY
+        }
+        window.setFrameOrigin(origin)
+    }
+
+    @objc private func screenHasChanged(_ notification: Notification) {
+        if let window = view.window, notification.object as? NSWindow === window || notification.object is NSApplication {
+            fitWindow()
         }
     }
 
@@ -198,10 +294,9 @@ final class SettingsViewController: XiblessViewController<NSView> {
 
         signalModePopUp.setAccessibilityLabel("Other signals")
         _ = addRow(titles[0], signalModePopUp, placement: .leading)
-        _ = addText("""
-        pkill and killall are always stopped when they would end too many programs, and so is any signal that would end a \
-        protected app or a command in “Never end”.
-        """, color: .secondaryLabelColor)
+        _ = addText(
+            "Always stopped: a pkill or killall that goes too far, and any signal to a protected program.", color: .secondaryLabelColor
+        )
         endGroup()
         addNumber(titles[1], programLimitField, unit: "programs", field: .programLimit)
         addNumber(nil, sessionLimitField, unit: "agent sessions", field: .agentSessionLimit)

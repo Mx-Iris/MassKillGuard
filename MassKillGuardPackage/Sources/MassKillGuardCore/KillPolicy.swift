@@ -101,8 +101,25 @@ public struct KillPolicy: Codable, Equatable, Sendable {
     }
 
     /// Describes a process as a target.
+    ///
+    /// - Parameter sender: The executable of the process that wants to end it, if
+    ///   that is known. The main process of a protected app may end the others.
     public func target(
-        _ process: ProcessIdentifier, executablePath: FilePath, arguments: [String], herdrPane: String?
+        _ process: ProcessIdentifier, executablePath: FilePath, arguments: [String], herdrPane: String?, sender: FilePath? = nil
+    ) -> KillTarget {
+        target(
+            process, executablePath: executablePath, arguments: arguments, herdrPane: herdrPane, sender: sender,
+            protectedAppIndex: ProtectedAppIndex(protectedApps)
+        )
+    }
+
+    /// Describes one of many processes as a target.
+    ///
+    /// - Parameter protectedAppIndex: The protected apps of this policy, so that they
+    ///   are not arranged again for each process.
+    package func target(
+        _ process: ProcessIdentifier, executablePath: FilePath, arguments: [String], herdrPane: String?, sender: FilePath? = nil,
+        protectedAppIndex: ProtectedAppIndex
     ) -> KillTarget {
         let programName = arguments.first.flatMap { FilePath($0).lastComponent?.string }
         let isAgent = programName.map(agentProgramNames.contains) ?? false
@@ -113,19 +130,9 @@ public struct KillPolicy: Codable, Equatable, Sendable {
             process: process,
             program: program,
             agentSession: isAgent ? herdrPane.map(AgentSession.pane) ?? .process(process) : nil,
-            protection: protectedApps.first { $0.protects(executablePath) }.map { ProgramIdentity($0) }
+            protection: protectedAppIndex.app(protecting: executablePath, from: sender).map { ProgramIdentity($0) }
                 ?? (isProtectedCommand ? program : nil)
         )
-    }
-
-    /// Whether a signal is the business of a protected app alone: its main process
-    /// ends another process of it.
-    ///
-    /// - Parameters:
-    ///   - sender: The executable of the process that sends the signal.
-    ///   - target: The executable of the process that the signal is sent to.
-    public func isInternalSignal(from sender: FilePath, to target: FilePath) -> Bool {
-        protectedApps.contains { $0.isMainExecutable(sender) && $0.contains(target) }
     }
 
     /// Whether these processes may end together.

@@ -22,7 +22,7 @@
 ## 被拦下时你会看到什么
 
 - 命令本身说不出原因：`pkill`、`killall` 显示 `Killed: 9`（退出码 137），循环 `kill` 报 `Operation not permitted`。
-- 系统通知说明是哪条命令、会结束多少、谁启动的、在哪个 herdr 窗格或目录。同一来源 10 秒内只通知一次。
+- 系统通知说明是哪条命令、会结束多少、谁启动的、在哪个 herdr 窗格或目录。同一来源 10 秒内只通知一次；「太多」和「碰到受保护的」各算各的，可能各来一条。
 
 通知的标题说明是为什么拦、拦在哪一步：
 
@@ -81,7 +81,7 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 
 ## 设置
 
-菜单里选 `Settings…`。上半部分是守卫的设置，包括[受保护的 App](#保护指定的-app)，改完点 `Apply…` 并输密码才生效，`Revert` 放弃修改：
+菜单里选 `Settings…`。上半部分是守卫的设置，包括[受保护的 App](#保护指定的-app)，改完点 `Apply…` 并输密码才生效，`Revert` 放弃修改。屏幕放不下时这一部分可以滚动，两个按钮一直看得见：
 
 | 设置 | 意思 | 默认 |
 |---|---|---|
@@ -112,18 +112,25 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 | 范围 | 护住什么 | 什么时候选 |
 |---|---|---|
 | `Main process`（默认） | 只护 App 自己那个进程，它在，App 就还开着 | 大多数 App。它启动的其他进程照样能清理 |
-| `All processes` | App 包里的所有程序 | 辅助进程死了也会丢东西的 App |
+| `All processes` | App 包里的所有程序 | 辅助进程死了也会丢东西的 App。App 自己用 `killall` 之类的命令清理辅助进程时也会被拦 |
 
 拿 Xcode 来说：编译工具也在 `Xcode.app` 里。选 `Main process`，Xcode 不会被误杀，卡住的编译还能用 `killall` 清掉；选 `All processes`，清理编译也会被拦。装在 App 包外面的程序，两种都不管。
 
 **你自己退出不受影响**：Command-Q、程序坞、「强制退出」窗口、活动监视器都照常。真要用命令结束它，先[放行一次或暂停](#确实要杀一大片)。
 
-守卫按位置认 App，不按名字：同一个 App 的另一份拷贝、正在调试的那份，都不受保护。列表里的 App 下面出现一行小字，说明它现在没有受到保护：
+同时列出一个 App 和它包里的另一个 App（例如 Xcode 和里面的「模拟器」），里面那个按自己的范围保护，外层 App 也不能结束它。
+
+守卫按位置认 App，不按名字：同一个 App 的另一份拷贝、正在调试的那份，都不受保护。只有一种例外：下载后没移动过就打开的 App，系统会从一个临时位置运行它，看不出原来在哪，这时按名字认，同名的另一份也会被护住。
+
+列表里的 App 下面出现一行小字，说明它现在没有受到保护：
 
 | 小字 | 怎么办 |
 |---|---|
 | `Not at … any more` | App 被移走或删掉了，图标变成问号。放回原处就自动恢复；换了地方就移除它，再添加一次 |
 | `Not protected, because … is not its real path. Add it again.` | 路径写成了符号链接，例如直接在配置文件里写 `/Applications/Safari.app`。用 `Add…` 再选一次这个 App，会换成真实位置 |
+| `Not protected until you apply this.` | 刚加进名单，还没生效。点 `Apply…` 并输密码 |
+| `Not protected: it starts with a script.` | App 的主程序是脚本，运行起来的进程通常是 `/bin/sh` 之类，认不出是它。不能指望护得住，可以移除 |
+| `Not protected: iPhone apps run from another place.` | 在 Mac 上运行的 iPhone App，还不清楚它的进程从哪里运行。没有办法保护，可以移除 |
 
 小字太长会截断，鼠标停在上面能看到全文；停在这一行的其他地方能看到 App 的完整路径。
 
@@ -159,7 +166,7 @@ sudo mass-kill-guard enforce       # 其他信号也拦；observe 改回只记�
 }
 ```
 
-`protectedApps` 默认是空的，上面两项只是例子。`path` 要写完整的真实路径，不能是符号链接；`scope` 是 `mainProcess` 或 `allProcesses`，不写就是前者。路径不是以 `/` 开头、不以 `.app` 结尾，或者同一个 App 写了两次，整个文件都算写错。
+`protectedApps` 默认是空的，上面两项只是例子。`path` 要写完整的真实路径，不能是符号链接；`scope` 是 `mainProcess` 或 `allProcesses`，不写就是前者。路径不是以 `/` 开头、不以 `.app` 结尾，或者同一个 App 写了两次，整个文件都算写错。键名写错则不会报错，那一项只是不起作用：改完用 `mass-kill-guard status` 看一眼名单在不在。
 
 ## 卸载
 
@@ -172,6 +179,7 @@ sudo mass-kill-guard enforce       # 其他信号也拦；observe 改回只记�
 ## 它拦不住什么
 
 - 只杀错一个进程，而它不在 `Protected Apps` 或 `Never end` 里。怕误杀哪个 App，就把它加进名单。
+- 结束 iPhone App，或者主程序是脚本的 App：加进名单也护不住，列表和 `mass-kill-guard status` 会注明。
 - 正常退出受保护的 App，例如 `osascript -e 'quit app "Xcode"'`：没有信号可拦，App 会先提示保存。
 - 用 `launchctl` 停掉的，例如 `launchctl kill`、`launchctl bootout`：信号由系统的 `launchd` 发，看不出是谁要求的。
 - 故意绕过的：每隔一秒多杀一个，或者分散到许多不相干的来源。

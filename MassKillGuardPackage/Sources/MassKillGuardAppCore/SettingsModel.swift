@@ -276,7 +276,8 @@ public final class SettingsModel {
     /// What the window shows about the protected apps, in the same order. Looks for
     /// each of them on the disk every time.
     public var protectedAppRows: [ProtectedAppRow] {
-        protectedApps.map { ProtectedAppRow($0) }
+        let appliedPaths = Set(currentConfiguration?.policy.protectedApps.map(\.canonicalPath) ?? [])
+        return protectedApps.map { ProtectedAppRow($0, isApplied: appliedPaths.contains($0.canonicalPath)) }
     }
 
     /// Adds the apps that the user has chosen. One that is in the list already keeps

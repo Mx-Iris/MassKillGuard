@@ -16,7 +16,10 @@ final class GuardContext: Sendable {
 
     private let log: EventLog
     private let passLock = OSAllocatedUnfairLock()
-    private let notificationLimit = NotificationLimit()
+    /// What was spared because it is protected is another matter than too many
+    /// programs, and both can come from one source at the same time.
+    private let protectionNotificationLimit = NotificationLimit()
+    private let massKillNotificationLimit = NotificationLimit()
     private let service: GuardServiceHost?
     private let notify: @Sendable (LoggedEvent) -> Void
     /// Everything that can wait until the decision is made, in order.
@@ -79,7 +82,8 @@ final class GuardContext: Sendable {
     /// Writes an event down, and tells the user when something was stopped.
     /// Returns at once: whoever caused the event waits for the decision.
     func report(_ event: LoggedEvent, source: ProcessIdentifier) {
-        reports.async { [log, notificationLimit, service, notify] in
+        let notificationLimit = event.protectedProgramName == nil ? massKillNotificationLimit : protectionNotificationLimit
+        reports.async { [log, service, notify] in
             log.append(event)
             // Decided here for both ways, so that one source is not mentioned by
             // an app and by the guard.

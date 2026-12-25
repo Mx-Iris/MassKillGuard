@@ -1,0 +1,74 @@
+import MassKillGuardCore
+import ProcessInformationCore
+import System
+import Testing
+
+@Suite("Who may end the processes of a protected app")
+struct ProtectedAppIndexTests {
+    private let xcode: FilePath = "/Applications/Xcode.app/Contents/MacOS/Xcode"
+    private let compiler: FilePath = "/Applications/Xcode.app/Contents/Developer/usr/bin/swift-frontend"
+    private let simulator: FilePath = "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator"
+    private let simulatorHelper: FilePath = "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/Helpers/Helper"
+
+    private let protectedXcode = ProtectedApp(path: "/Applications/Xcode.app", scope: .allProcesses)
+    private let protectedSimulator = ProtectedApp(path: "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app")
+
+    /// What protects a process from another one.
+    private func protection(
+        of target: FilePath, from sender: FilePath, arguments: [String] = [], under policy: KillPolicy
+    ) -> FilePath? {
+        policy.target(100, executablePath: target, arguments: arguments, herdrPane: nil, sender: sender).protection?.path
+    }
+
+    @Test("the main process of a protected app may end what belongs to the app, and nobody else may")
+    func ownProcesses() {
+        let notes: FilePath = "/Applications/Notes+.app/Contents/MacOS/Notes+"
+        let protectedNotes = ProtectedApp(path: "/Applications/Notes+.app")
+        let policy = KillPolicy(protectedApps: [protectedXcode, protectedNotes])
+        #expect(protection(of: compiler, from: xcode, under: policy) == nil)
+        #expect(protection(of: xcode, from: compiler, under: policy) == protectedXcode.path)
+        #expect(protection(of: compiler, from: "/bin/zsh", under: policy) == protectedXcode.path)
+        #expect(protection(of: notes, from: xcode, under: policy) == protectedNotes.path)
+        #expect(protection(of: compiler, from: "/Applications/Xcode-26.6.0.app/Contents/MacOS/Xcode", under: policy) == protectedXcode.path)
+        #expect(protection(of: compiler, from: xcode, under: KillPolicy()) == nil)
+    }
+
+    @Test("an app that is protected itself is not the business of the app around it")
+    func nestedApp() {
+        for apps in [[protectedXcode, protectedSimulator], [protectedSimulator, protectedXcode]] {
+            let policy = KillPolicy(protectedApps: apps)
+            #expect(protection(of: simulator, from: xcode, under: policy) == protectedSimulator.path)
+            // Only the outer app protects this one, and either of them may end it.
+            #expect(protection(of: simulatorHelper, from: xcode, under: policy) == nil)
+            #expect(protection(of: simulatorHelper, from: simulator, under: policy) == nil)
+            #expect(protection(of: simulatorHelper, from: "/bin/zsh", under: policy) == protectedXcode.path)
+            #expect(protection(of: xcode, from: simulator, under: policy) == protectedXcode.path)
+        }
+    }
+
+    @Test("the app inside may end its own processes, although the one around it is protected too")
+    func processesOfNestedApp() {
+        let policy = KillPolicy(protectedApps: [
+            protectedXcode, ProtectedApp(path: protectedSimulator.path, scope: .allProcesses),
+        ])
+        #expect(protection(of: simulatorHelper, from: simulator, under: policy) == nil)
+        #expect(protection(of: simulatorHelper, from: xcode, under: policy) == protectedSimulator.path)
+    }
+
+    @Test("a command that should never end is not the business of the app that it is in")
+    func protectedCommand() {
+        let policy = KillPolicy(protectedCommands: [["server", "run"]], protectedApps: [protectedXcode])
+        let server: FilePath = "/Applications/Xcode.app/Contents/Helpers/server"
+        #expect(protection(of: server, from: xcode, arguments: ["server", "run"], under: policy) == "/Applications/Xcode.app")
+        #expect(protection(of: server, from: xcode, arguments: ["server", "stop"], under: policy) == nil)
+    }
+
+    @Test("an app that the system runs from another place may end its own processes too")
+    func translocatedApp() {
+        let place: FilePath = "/private/var/folders/ab/cd12/T/AppTranslocation/5C9A4C57-0000-4000-8000-000000000000/d/Notes+.app/Contents"
+        let policy = KillPolicy(protectedApps: [ProtectedApp(path: "/Users/someone/Downloads/Notes+.app", scope: .allProcesses)])
+        #expect(protection(of: place.appending("Helpers/Helper"), from: place.appending("MacOS/Notes+"), under: policy) == nil)
+        #expect(protection(of: place.appending("MacOS/Notes+"), from: place.appending("Helpers/Helper"), under: policy)
+            == "/Users/someone/Downloads/Notes+.app")
+    }
+}

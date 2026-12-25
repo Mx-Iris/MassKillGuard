@@ -25,14 +25,12 @@ struct SignalGuard: Sendable {
 
         let configuration = context.configuration.current
         let arguments = ProcessArguments(of: target.processIdentifier)
-        var killTarget = configuration.policy.target(
+        // The helpers that an app ends itself are not protected from it, but still
+        // count like any other target.
+        let killTarget = configuration.policy.target(
             target.processIdentifier, executablePath: target.executable.path, arguments: arguments?.arguments ?? [],
-            herdrPane: arguments?.environmentValue(named: "HERDR_PANE_ID")
+            herdrPane: arguments?.environmentValue(named: "HERDR_PANE_ID"), sender: sender.executable.path
         )
-        // An app may end its own helpers. They still count like any other target.
-        if configuration.policy.isInternalSignal(from: sender.executable.path, to: target.executable.path) {
-            killTarget.protection = nil
-        }
         // A service that starts a program for somebody is not behind what the
         // program does.
         let sources = [sender.processIdentifier] + lineage.dropFirst().filter { ancestor in

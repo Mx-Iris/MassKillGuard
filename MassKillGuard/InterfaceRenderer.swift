@@ -122,6 +122,7 @@ struct InterfaceRenderer {
         try checkScrolling()
         try checkBottomBar()
         try checkProtectedApps()
+        try checkSettingsWindowHeight()
     }
 
     /// Draws the events of a real log, with the latest one selected.
@@ -313,8 +314,10 @@ struct InterfaceRenderer {
         ) { _ in }
     }
 
+    /// - Parameter availableHeight: How high the window may be. There is no limit
+    ///   otherwise, so that the pictures do not depend on the screen.
     private static func makeSettingsWindowController(
-        for scene: SettingsScene
+        for scene: SettingsScene, availableHeight: CGFloat = .greatestFiniteMagnitude
     ) -> (controller: SettingsWindowController, settingsModel: SettingsModel) {
         let models = Models()
         models.guardModel.show(scene.status)
@@ -327,7 +330,7 @@ struct InterfaceRenderer {
         models.guardModel.show(scene.laterStatus ?? scene.status, pendingRequest: scene.pendingRequest)
         let controller = SettingsWindowController(settingsModel: settingsModel, actions: SettingsViewController.Actions(
             showSetup: {}, showFile: {}, setOpensAtLogin: { _ in }, openLoginItemSettings: {}, removeExtension: {}
-        ))
+        )) { _ in availableHeight }
         return (controller, settingsModel)
     }
 
@@ -575,8 +578,7 @@ struct InterfaceRenderer {
               tableView.selectedRowIndexes == [1] else {
             throw RenderingError(errorDescription: "Choosing other processes of an app has made its row anew.")
         }
-        settingsModel.removeProtectedApps([apps[1]])
-        listViewController.refresh()
+        listViewController.removeSelectedApps()
         guard tableView.numberOfRows == apps.count - 1, tableView.selectedRowIndexes == [1] else {
             throw RenderingError(errorDescription: "The app after the one that was removed is not selected.")
         }
@@ -584,6 +586,74 @@ struct InterfaceRenderer {
         listViewController.refresh()
         guard tableView.selectedRowIndexes == [0] else {
             throw RenderingError(errorDescription: "Another app is selected after one above it was removed.")
+        }
+        // The one that is selected, but not by the user with the button or the key.
+        settingsModel.removeProtectedApps([apps[2]])
+        listViewController.refresh()
+        guard tableView.numberOfRows == apps.count - 3, tableView.selectedRowIndexes.isEmpty else {
+            throw RenderingError(errorDescription: "An app is selected that the user has not chosen, after another one has gone.")
+        }
+    }
+
+    /// Makes sure that the settings window does not leave a small screen, where all of
+    /// it can be reached by scrolling, and that nothing scrolls where there is room.
+    private func checkSettingsWindowHeight() throws {
+        let scenes = Self.settingsScenes.filter { ["unchanged", "changed-elsewhere", "not-running"].contains($0.name) }
+        for scene in scenes {
+            for smallHeight in [420, nil] as [CGFloat?] {
+                let availableHeight = smallHeight ?? .greatestFiniteMagnitude
+                let controller = Self.makeSettingsWindowController(for: scene, availableHeight: availableHeight).controller
+                guard let window = controller.window,
+                      let viewController = controller.contentViewController as? SettingsViewController else {
+                    throw RenderingError(errorDescription: "There is no settings window.")
+                }
+                window.layoutIfNeeded()
+                try check(viewController, in: window, named: scene.name, availableHeight: availableHeight)
+            }
+        }
+    }
+
+    private func check(
+        _ viewController: SettingsViewController, in window: NSWindow, named name: String, availableHeight: CGFloat
+    ) throws {
+        let scrollView = viewController.scrollView
+        let clipView = scrollView.contentView
+        guard let documentView = scrollView.documentView, window.frame.height <= availableHeight else {
+            throw RenderingError(errorDescription: """
+            The settings window “\(name)” is \(window.frame.height) points high where there are \(availableHeight).
+            """)
+        }
+        let hiddenHeight = documentView.frame.height - clipView.bounds.height
+        let fullHeight = viewController.fullSize.height
+        if viewController.view.frame.height == fullHeight {
+            guard abs(hiddenHeight) < 1 else {
+                throw RenderingError(errorDescription: """
+                The settings window “\(name)” shows everything, but its content is \(hiddenHeight) points higher than what scrolls it.
+                """)
+            }
+            return
+        }
+        guard availableHeight < fullHeight + window.frame.height - viewController.view.frame.height else {
+            throw RenderingError(errorDescription: """
+            The settings window “\(name)” has room for \(fullHeight) points and shows \(viewController.view.frame.height).
+            """)
+        }
+        // What the window lacks is all there is to scroll.
+        guard abs(hiddenHeight - (fullHeight - viewController.view.frame.height)) < 1 else {
+            throw RenderingError(errorDescription: "In the settings window “\(name)” \(hiddenHeight) points can be scrolled.")
+        }
+        var end = clipView.bounds
+        end.origin.y = documentView.frame.height
+        clipView.scroll(to: clipView.constrainBoundsRect(end).origin)
+        scrollView.reflectScrolledClipView(clipView)
+        window.layoutIfNeeded()
+        // The document begins at its bottom, unlike the view around it.
+        guard abs(documentView.visibleRect.minY - documentView.bounds.minY) < 1 else {
+            throw RenderingError(errorDescription: "The settings window “\(name)” does not scroll to its end.")
+        }
+        let button = viewController.applyButton
+        guard button.isHiddenOrHasHiddenAncestor || button.visibleRect == button.bounds else {
+            throw RenderingError(errorDescription: "The settings window “\(name)” does not show how to apply them.")
         }
     }
 

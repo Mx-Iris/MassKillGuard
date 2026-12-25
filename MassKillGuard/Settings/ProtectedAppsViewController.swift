@@ -112,11 +112,9 @@ final class ProtectedAppsViewController: XiblessViewController<NSView>, NSTableV
         tableView.reloadData()
         // The table is as high as it has to be right after this.
         tableView.noteNumberOfRowsChanged()
-        var selection = IndexSet(rows.indices.filter { selectedIdentifiers.contains(rows[$0].id) })
-        if selection.isEmpty, let firstRow = oldSelection.first, !rows.isEmpty {
-            // The next one takes the place of what was removed.
-            selection = [min(firstRow, rows.count - 1)]
-        }
+        // When somebody else has removed them all, nothing is selected: the user has
+        // not chosen any other.
+        let selection = IndexSet(rows.indices.filter { selectedIdentifiers.contains(rows[$0].id) })
         tableView.selectRowIndexes(selection, byExtendingSelection: false)
     }
 
@@ -143,6 +141,15 @@ final class ProtectedAppsViewController: XiblessViewController<NSView>, NSTableV
     }
 
     private func add(_ urls: [URL]) {
+        // The extension can have gone away while the panel was open.
+        guard settingsModel.isEditable else {
+            Task {
+                await RequestPresenter.show(
+                    title: "Nothing was added", explanation: "The settings cannot be changed right now.", for: view.window
+                )
+            }
+            return
+        }
         let knownIdentifiers = Set(rows.map(\.id))
         let otherURLs = settingsModel.addProtectedApps(at: urls)
         refresh()
@@ -167,7 +174,8 @@ final class ProtectedAppsViewController: XiblessViewController<NSView>, NSTableV
         )
     }
 
-    @objc private func removeSelectedApps() {
+    /// Removes what is selected, and selects the app that takes its place.
+    @objc func removeSelectedApps() {
         // The Delete key comes here too.
         guard removeButton.isEnabled else {
             return
@@ -175,6 +183,9 @@ final class ProtectedAppsViewController: XiblessViewController<NSView>, NSTableV
         let selectedRows = tableView.selectedRowIndexes.filter { rows.indices.contains($0) }
         settingsModel.removeProtectedApps(selectedRows.map { rows[$0].app })
         refresh()
+        if let firstRow = selectedRows.first, !rows.isEmpty {
+            tableView.selectRowIndexes([min(firstRow, rows.count - 1)], byExtendingSelection: false)
+        }
     }
 
     // MARK: - The table
@@ -248,6 +259,8 @@ private final class ProtectedAppListView: LayerBackedView {
         scrollView.drawsBackground = false
         scrollView.autohidesScrollers = true
         scrollView.automaticallyAdjustsContentInsets = false
+        // On a small screen the whole window scrolls too.
+        scrollView.forwardsScrollEventsAtEdges = true
         addSubview(scrollView)
         scrollView.snp.makeConstraints { make in
             make.edges.equalToSuperview().inset(Self.borderWidth)

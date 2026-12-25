@@ -18,7 +18,11 @@ private struct SampleApp {
     /// Tells it apart from everything else that runs.
     let mark = String(UUID().uuidString.prefix(6))
 
-    init() throws {
+    private let directory: String
+
+    /// - Parameter directory: Where the app is.
+    init(in directory: String = workspace.path) throws {
+        self.directory = directory
         for part in Part.allCases {
             let program = URL(filePath: self.program(part))
             try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -31,7 +35,7 @@ private struct SampleApp {
     }
 
     var path: String {
-        workspace.appending(path: "\(name).app").path
+        "\(directory)/\(name).app"
     }
 
     /// The name that `killall` and `pkill -x` know a program by.
@@ -212,6 +216,23 @@ let protectionChecks: [Check] = [
         try expectEqual(run(app.program(.helper), "end", "\(second)").status, EPERM, "a helper ends another one")
         try expect(isRunning(second), "a helper was ended by another one")
         try expectIsAbout(app, guardian.events(atLeast: 1).first)
+    },
+    Check(name: "protection: the main process of an app cannot end a protected app inside of it") { program in
+        let outer = try SampleApp()
+        defer { outer.end() }
+        let inner = try SampleApp(in: "\(outer.path)/Contents/Applications")
+        let (innerMain, outerHelper) = try (inner.start(.main), outer.start(.helper))
+        let policy = KillPolicy(protectedApps: [
+            ProtectedApp(path: FilePath(outer.path), scope: .allProcesses), ProtectedApp(path: FilePath(inner.path)),
+        ])
+        let guardian = try Guard(program: program, policy: policy, enforcesSignals: true)
+        try expectEqual(run(outer.program(.main), "end", "\(outerHelper)").status, 0, "the outer app ends its helper")
+        try expect(!isRunning(outerHelper), "the helper still runs")
+        try expectEqual(run(outer.program(.main), "end", "\(innerMain)").status, EPERM, "the outer app ends the one inside")
+        try expect(isRunning(innerMain), "the app inside has ended")
+        let events = try guardian.events(atLeast: 1)
+        try expectEqual(outcomes(of: events), ["stopped"], "the log")
+        try expectEqual(events.first?["reason"] as? String, "protectedProgram(\(inner.path))", "the reason in the log")
     },
     Check(name: "protection: what the main process of an app ends still counts") { program in
         let app = try SampleApp()
