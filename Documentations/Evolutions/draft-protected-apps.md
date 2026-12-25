@@ -107,7 +107,9 @@
 | `mass-kill-guard-checks/ProtectionChecks.swift` | 新增 | 用临时搭的 `.app` 真的发信号 | 验收 | 2 |
 | `MassKillGuardEngine/SettingsChange.swift` · `SettingsChange` | 修改 | 写明少保护了谁、范围缩小了谁、多保护了谁 | 输密码的人要看到 | 3 |
 | `MassKillGuardAppCore/EventDetails.swift`、`EventNotification.swift` | 修改 | 受保护的有自己的说法，点名是哪个 | 「Mass kill stopped partway」不对 | 3 |
-| `MassKillGuard/Main/GuardStatusView.swift` | 修改 | 只记录信号时的说明里提到受保护的照样拦 | 原来的说明不再全对 | 3 |
+| `MassKillGuardInterface/LoggedEvent.swift` · `LoggedEvent` | 修改 | 认出受保护的那个叫什么，摘要换成自己的说法 | app 与扩展代发的通知要说同样的话 | 3 |
+| `MassKillGuardEngine/UserNotifier.swift`、`GuardRequestHandler.swift` | 修改 | 代发的通知标题；放行与暂停的密码框补上受保护的 | 输密码的人要知道放过了什么 | 3 |
+| `MassKillGuard/Main/GuardStatusView.swift`、`EventListViewController.swift` | 修改 | 说明里提到受保护的照样拦 | 原来的说明不再全对 | 3 |
 | `MassKillGuardAppCoreTests/EventDetailsTests`、`EventNotificationTests`，`MassKillGuardEngineTests/SettingsChangeTests` | 修改 | 行为清单里的各条 | — | 3 |
 | `MassKillGuardAppCore/SettingsModel.swift` · `SettingsModel` | 修改 | 加 `protectedApps`，编辑、还原、别处改过的提示都和其他项一样 | 设置窗口的数据 | 4 |
 | `MassKillGuardAppCore/ProtectedApp+Bundle.swift` | 新增 | 从用户选的文件得到 `ProtectedApp`，换成真实路径 | Safari 这类是符号链接 | 4 |
@@ -309,11 +311,12 @@ extension ProtectedApp {
 | 在哪 | 写什么 |
 |---|---|
 | 通知标题 | `Protected program not ended` |
-| 通知正文 | `kill 4711 was about to end Xcode.`，下一行照旧是谁启动的、在哪 |
+| 通知正文 | `kill 4711 was about to end Xcode.`；整条命令没执行时：`pkill -f cat did not run, because it would have ended 14 processes of 2 programs including Xcode.` 下一行照旧是谁启动的、在哪 |
 | 详情，信号层 | `Xcode is set to be protected. The signal did not reach it, so it still runs.` |
 | 密码框，少了 | `no longer protect 1 app: "/Applications/Xcode.app"` |
 | 密码框，范围缩小 | `protect only the main process of 1 app: "…"` |
-| 密码框，多了 | `protect 1 more app: "…"` |
+| 密码框，多了 | `protect 1 more app: "…"`；范围扩大：`protect all processes of 1 app: "…"` |
+| 密码框，放行与暂停 | 各补一句受保护的也包括在内 |
 | `mass-kill-guard status` | `protected apps: Xcode, Google Chrome (all processes), Notes+ (not there any more)`；写成符号链接的：`Safari (not protected, its path has to be /System/Volumes/Preboot/…/Safari.app)` |
 
 密码框里的路径太长时截掉前面，留下末尾的 App 名。
@@ -348,7 +351,7 @@ extension ProtectedApp {
    - 行为：信号层只记录时，`kill` 受保护的主进程得到 `Operation not permitted`，进程还在，日志是 `stopped`；`pkill`、`killall` 命中它时不执行；它的辅助进程照常能杀，改成全护后不能；`herdr server` 同样一律拦；放行一次后能杀；暂停时能杀并记成 `paused`；App 的主进程能结束自己的辅助进程；一串进程号里只有受保护的留下
    - 验收：`run-virtual-machine-checks.zsh --installed` → 退出码 0，新增的 `protection:` 各项全过
    - 证据：（实现时填）
-3. **说清楚** —— `SettingsChange`、`EventDetails`、`EventNotification`、`GuardStatusView`
+3. **说清楚**（待验证） —— `SettingsChange`、`EventDetails`、`EventNotification`、`GuardStatusView`
    - 依赖：步骤 1
    - 行为：密码框最先写不再保护谁；范围缩小也算损失；路径里有怪字符或太长时仍看得出是哪个 App；通知和详情点名是哪个，不说「Mass kill」；`herdr server` 用同样的说法
    - 验收：单元测试 → 退出码 0；`check-app.zsh --output` 写出的通知文字里有 `Protected program not ended`

@@ -427,7 +427,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td><code>mass-kill-guard-checks/ProtectionChecks.swift</code></td><td><span class="tag tag-added">新增</span></td><td>用临时搭的 <code>.app</code> 真的发信号</td><td>验收</td><td class="numeric">2</td></tr>
       <tr><td><code>MassKillGuardEngine/SettingsChange.swift</code> · <code>SettingsChange</code></td><td><span class="tag tag-changed">修改</span></td><td>写明少保护了谁、范围缩小了谁、多保护了谁</td><td>输密码的人要看到</td><td class="numeric">3</td></tr>
       <tr><td><code>MassKillGuardAppCore/EventDetails.swift</code>、<code>EventNotification.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>受保护的有自己的说法，点名是哪个</td><td>「Mass kill stopped partway」不对</td><td class="numeric">3</td></tr>
-      <tr><td><code>MassKillGuard/Main/GuardStatusView.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>只记录信号时的说明里提到受保护的照样拦</td><td>原来的说明不再全对</td><td class="numeric">3</td></tr>
+      <tr><td><code>MassKillGuardInterface/LoggedEvent.swift</code> · <code>LoggedEvent</code></td><td><span class="tag tag-changed">修改</span></td><td>认出受保护的那个叫什么，摘要换成自己的说法</td><td>app 与扩展代发的通知要说同样的话</td><td class="numeric">3</td></tr>
+      <tr><td><code>MassKillGuardEngine/UserNotifier.swift</code>、<code>GuardRequestHandler.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>代发的通知标题；放行与暂停的密码框补上受保护的</td><td>输密码的人要知道放过了什么</td><td class="numeric">3</td></tr>
+      <tr><td><code>MassKillGuard/Main/GuardStatusView.swift</code>、<code>EventListViewController.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>说明里提到受保护的照样拦</td><td>原来的说明不再全对</td><td class="numeric">3</td></tr>
       <tr><td><code>MassKillGuardAppCoreTests/EventDetailsTests</code>、<code>EventNotificationTests</code>，<code>MassKillGuardEngineTests/SettingsChangeTests</code></td><td><span class="tag tag-changed">修改</span></td><td>行为清单里的各条</td><td>—</td><td class="numeric">3</td></tr>
       <tr><td><code>MassKillGuardAppCore/SettingsModel.swift</code> · <code>SettingsModel</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>protectedApps</code>，编辑、还原、别处改过的提示都和其他项一样</td><td>设置窗口的数据</td><td class="numeric">4</td></tr>
       <tr><td><code>MassKillGuardAppCore/ProtectedApp+Bundle.swift</code></td><td><span class="tag tag-added">新增</span></td><td>从用户选的文件得到 <code>ProtectedApp</code>，换成真实路径</td><td>Safari 这类是符号链接</td><td class="numeric">4</td></tr>
@@ -523,11 +525,12 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <thead><tr><th>在哪</th><th>写什么</th></tr></thead>
         <tbody>
           <tr><td>通知标题</td><td><code>Protected program not ended</code></td></tr>
-          <tr><td>通知正文</td><td><code>kill 4711 was about to end Xcode.</code>，下一行照旧是谁启动的、在哪</td></tr>
+          <tr><td>通知正文</td><td><code>kill 4711 was about to end Xcode.</code>；整条命令没执行时：<code>pkill -f cat did not run, because it would have ended 14 processes of 2 programs including Xcode.</code> 下一行照旧是谁启动的、在哪</td></tr>
           <tr><td>详情，信号层</td><td><code>Xcode is set to be protected. The signal did not reach it, so it still runs.</code></td></tr>
           <tr><td>密码框，少了</td><td><code>no longer protect 1 app: "/Applications/Xcode.app"</code></td></tr>
           <tr><td>密码框，范围缩小</td><td><code>protect only the main process of 1 app: "…"</code></td></tr>
-          <tr><td>密码框，多了</td><td><code>protect 1 more app: "…"</code></td></tr>
+          <tr><td>密码框，多了</td><td><code>protect 1 more app: "…"</code>；范围扩大：<code>protect all processes of 1 app: "…"</code></td></tr>
+          <tr><td>密码框，放行与暂停</td><td>各补一句受保护的也包括在内</td></tr>
           <tr><td><code>mass-kill-guard status</code></td><td><code>protected apps: Xcode, Google Chrome (all processes), Notes+ (not there any more)</code>；写成符号链接的：<code>Safari (not protected, its path has to be /System/Volumes/Preboot/…/Safari.app)</code></td></tr>
         </tbody>
       </table>
@@ -605,7 +608,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
         <li>证据：（实现时填）</li>
       </ul>
     </li>
-    <li><strong>说清楚</strong> —— <code>SettingsChange</code>、<code>EventDetails</code>、<code>EventNotification</code>、<code>GuardStatusView</code>
+    <li><strong>说清楚</strong>（待验证） —— <code>SettingsChange</code>、<code>EventDetails</code>、<code>EventNotification</code>、<code>GuardStatusView</code>
       <ul>
         <li>依赖：步骤 1</li>
         <li>行为：密码框最先写不再保护谁；范围缩小也算损失；路径里有怪字符或太长时仍看得出是哪个 App；通知和详情点名是哪个，不说「Mass kill」；<code>herdr server</code> 用同样的说法</li>

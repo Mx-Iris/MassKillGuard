@@ -92,7 +92,7 @@ final class GuardRequestHandler: Sendable {
             reply(GuardServiceError(.invalidRequest, "A permission can last from 1 to \(Int(Pass.longest)) seconds.").transferable)
             return
         }
-        let prompt = "This lets one mass kill go ahead within \(Self.describe(seconds))."
+        let prompt = "This lets one mass kill go ahead within \(Self.describe(seconds)), or one kill of what is protected."
         change(authorization, prompt: prompt, from: origin, reply: reply) { [passFile] in
             try passFile.grant(until: Date(timeIntervalSinceNow: Double(seconds)))
         }
@@ -105,7 +105,7 @@ final class GuardRequestHandler: Sendable {
             reply(GuardServiceError(.invalidRequest, "A pause can last from 1 to \(Int(Pause.longest)) seconds.").transferable)
             return
         }
-        let prompt = "No mass kill is stopped for \(Self.describe(seconds))."
+        let prompt = "No kill is stopped for \(Self.describe(seconds)), not even of what is protected."
         change(authorization, prompt: prompt, from: origin, reply: reply) { [pauseFile] in
             try pauseFile.begin(until: Date(timeIntervalSinceNow: Double(seconds)))
         }

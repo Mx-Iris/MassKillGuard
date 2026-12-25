@@ -205,9 +205,18 @@ struct InterfaceRenderer {
         var withOneProgram = events[0]
         withOneProgram.commandLine = ["killall", "node"]
         withOneProgram.programs = ["/opt/homebrew/bin/node": 1]
+        var protectedFromCommand = events[0]
+        protectedFromCommand.commandLine = ["pkill", "-f", "Xcode"]
+        protectedFromCommand.reason = "protectedProgram(/Applications/Xcode.app)"
+        protectedFromCommand.programs = ["/Applications/Xcode.app": 12, "/usr/bin/tail": 2]
+        var protectedFromSignal = events[4]
+        protectedFromSignal.commandLine = ["kill", "4711"]
+        protectedFromSignal.reason = "protectedProgram(/Applications/Xcode.app)"
+        protectedFromSignal.programs = ["/Applications/Xcode.app": 1]
         return [
             ("launch", events[0]), ("signal", events[4]), ("long-command", events[5]), ("one-program", withOneProgram),
             ("without-pane", withoutPane), ("long-directory", withLongDirectory), ("without-place", withoutPlace),
+            ("protected-launch", protectedFromCommand), ("protected-signal", protectedFromSignal),
         ]
     }
 

@@ -79,8 +79,10 @@ final class GuardStatusView: NSView {
 
     private static func explanation(of state: GuardModel.State?) -> String? {
         switch state {
-        case .protecting: "Commands and signals that would end too many programs are stopped."
-        case .observing: "pkill and killall are stopped when they would end too many programs. Other signals are only recorded."
+        case .protecting: "Commands and signals that would end too many programs or a protected one are stopped."
+        case .observing:
+            "pkill and killall are stopped when they would end too many programs or a protected one. "
+                + "Other signals are only recorded, unless they would end a protected program: those are stopped too."
         case .paused: "Until then nothing is stopped, only recorded."
         case .notRunning: "Nothing is stopped, and nothing is recorded."
         case nil: nil

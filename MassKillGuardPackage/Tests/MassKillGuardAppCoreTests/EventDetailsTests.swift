@@ -3,16 +3,22 @@ import Foundation
 import MassKillGuardInterface
 import Testing
 
+/// How the explanation begins when a single process was aimed at.
+private let commandOrigin = "This command looks for processes by itself and ends all that it finds. "
+    + "Before it could start, the guard worked out which ones those are: 1 process of 1 program."
+private let signalOrigin = "This program tried to end 1 process of 1 program by sending a signal."
+
 @Suite("The details of an event")
 struct EventDetailsTests {
     private func event(
-        _ layer: LoggedEvent.Layer = .launch, _ outcome: LoggedEvent.Outcome = .stopped, reason: String = "manyPrograms(3)"
+        _ layer: LoggedEvent.Layer = .launch, _ outcome: LoggedEvent.Outcome = .stopped, reason: String = "manyPrograms(3)",
+        programs: [String: Int] = ["/bin/cat": 2, "/Applications/Xcode.app": 12, "/usr/bin/cat": 2]
     ) -> LoggedEvent {
         LoggedEvent(
             date: Date(timeIntervalSince1970: 1_800_014_400), layer: layer, outcome: outcome, reason: reason,
             commandLine: ["pkill", "-f", "a b"], user: 501, workingDirectory: "/Users/me/Project", herdrPane: "w2A:p1",
             ancestors: ["/bin/zsh", "/Users/me/.local/share/claude/versions/2.0.14", "/opt/homebrew/bin/herdr", "/sbin/launchd"],
-            programs: ["/bin/cat": 2, "/Applications/Xcode.app": 12, "/usr/bin/cat": 2]
+            programs: programs
         )
     }
 
@@ -32,6 +38,7 @@ struct EventDetailsTests {
     @Test("a program has the name that people know", arguments: [
         ("/Applications/Google Chrome.app", "Google Chrome"),
         ("/usr/bin/python3.13", "python3.13"),
+        ("/Applications/2048.app", "2048"),
         ("/Users/me/.local/share/claude/versions/2.0.14", "claude"),
         ("/Users/me/.local/share/codex/v1.2.0-beta.3/codex", "codex"),
         ("/opt/tool/1.0/bin/7z", "7z"),
@@ -41,7 +48,7 @@ struct EventDetailsTests {
         ("", ""),
     ])
     func programNames(path: String, name: String) {
-        #expect(EventDetails.programName(at: path) == name)
+        #expect(LoggedEvent.programName(at: path) == name)
     }
 
     @Test("it says who it was, and where")
@@ -89,6 +96,48 @@ struct EventDetailsTests {
     ])
     func causes(layer: LoggedEvent.Layer, reason: String, expected: String) {
         #expect(details(of: event(layer, reason: reason)).explanation.contains(expected))
+    }
+
+    @Test("a protected program is named, and still runs only if this was stopped", arguments: [
+        (
+            LoggedEvent.Layer.signal, LoggedEvent.Outcome.stopped, "Protected program not ended",
+            "\(signalOrigin) Xcode is set to be protected. The signal did not reach it, so it still runs."
+        ),
+        (
+            .launch, .stopped, "Stopped before it could start",
+            "\(commandOrigin) Xcode is set to be protected. The command did not run, so nothing was ended."
+        ),
+        (
+            .signal, .observed, "Only recorded",
+            "\(signalOrigin) Xcode is set to be protected. At that time the guard only recorded this, so nothing was stopped."
+        ),
+        (
+            .signal, .allowed, "Went ahead because it was allowed",
+            "\(signalOrigin) Xcode is set to be protected. "
+                + "Somebody had allowed the next kill, and this one has used that up, so nothing was stopped."
+        ),
+        (
+            .launch, .paused, "Went ahead during a pause",
+            "\(commandOrigin) Xcode is set to be protected. The guard was paused, so nothing was stopped."
+        ),
+    ] as [(LoggedEvent.Layer, LoggedEvent.Outcome, String, String)])
+    func protectedProgram(layer: LoggedEvent.Layer, outcome: LoggedEvent.Outcome, title: String, explanation: String) {
+        let details = details(of: event(
+            layer, outcome, reason: "protectedProgram(/Applications/Xcode.app)", programs: ["/Applications/Xcode.app": 1]
+        ))
+        #expect(details.title == title)
+        #expect(details.explanation == explanation)
+    }
+
+    @Test("several protected programs all still run")
+    func protectedPrograms() {
+        let details = details(of: event(
+            .signal, reason: "protectedProgram(/opt/homebrew/bin/herdr)",
+            programs: ["/opt/homebrew/bin/herdr": 1, "/Applications/Xcode.app": 1]
+        ))
+        #expect(details.explanation == "This program tried to end 2 processes of 2 programs by sending signals. "
+            + "Among them is herdr, which is set to be protected. "
+            + "No signal reached it or anything else that is protected, so all of that still runs.")
     }
 
     @Test("a reason that the app does not know is not shown", arguments: ["", "somethingNew(3)", "nonsense"])

@@ -244,6 +244,20 @@ struct EventLogTests {
         #expect(event.explanation == expected)
     }
 
+    @Test("what is said about a protected program names it, and says that it ended when it did", arguments: [
+        (LoggedEvent.Layer.launch, LoggedEvent.Outcome.stopped, "kill 1 did not run, because it would have ended Xcode"),
+        (.signal, .stopped, "kill 1 was about to end Xcode"),
+        (.signal, .observed, "kill 1 aimed at Xcode and was only recorded"),
+        (.signal, .allowed, "kill 1 aimed at Xcode and went ahead because it was allowed"),
+        (.signal, .paused, "kill 1 aimed at Xcode and went ahead during a pause"),
+    ])
+    func protectedProgram(layer: LoggedEvent.Layer, outcome: LoggedEvent.Outcome, expected: String) {
+        var event = event(1)
+        (event.layer, event.outcome, event.commandLine) = (layer, outcome, ["kill", "1"])
+        (event.reason, event.programs) = ("protectedProgram(/Applications/Xcode.app)", ["/Applications/Xcode.app": 1])
+        #expect(event.explanation == expected)
+    }
+
     @Test("the whole command can go back into a shell", arguments: [
         (["pkill", "-f", "cat", "-u", "me"], "pkill -f cat -u me"),
         (["/bin/zsh", "-c", "kill $(pgrep a)"], "/bin/zsh -c 'kill $(pgrep a)'"),

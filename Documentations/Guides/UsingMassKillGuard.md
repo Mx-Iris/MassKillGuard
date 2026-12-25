@@ -9,7 +9,7 @@
 | 图标 | 菜单第一行 | 意思 |
 |---|---|---|
 | 盾牌，里面一个勾 | `Protecting this Mac` | 超标的命令和信号都拦 |
-| 半边涂实的盾牌 | `Protecting this Mac`，下面一行 `Signals: only recorded` | `pkill`、`killall` 会拦，其他信号只记录 |
+| 半边涂实的盾牌 | `Protecting this Mac`，下面一行 `Signals: only recorded` | `pkill`、`killall` 会拦，其他信号只记录，发给受保护的程序的照样拦 |
 | 圆圈里的暂停符号 | `Paused until …` | 到那个时间为止什么都不拦，只记录 |
 | 划掉的盾牌 | `Not running` | 没有东西在保护这台 Mac；菜单里多出 `Set Up…` |
 | 盾牌，里面一个感叹号 | 多一行 `Next mass kill: allowed until …` | 下一次大批量杀进程会放行，用掉或到点就恢复原样 |
@@ -24,6 +24,19 @@
 - 命令本身说不出原因：`pkill`、`killall` 显示 `Killed: 9`（退出码 137），循环 `kill` 报 `Operation not permitted`。
 - 系统通知说明是哪条命令、会结束多少、谁启动的、在哪个 herdr 窗格或目录。同一来源 10 秒内只通知一次。
 
+通知的标题说明是为什么拦、拦在哪一步：
+
+| 标题 | 意思 |
+|---|---|
+| `Mass kill stopped before it began` | `pkill`、`killall` 会结束太多，整条命令没有执行 |
+| `Mass kill stopped partway` | 一个接一个的信号太多了，从超标起拦下，之前收到信号的可能已经结束 |
+| `Protected program not ended` | 碰到了受保护的 App 或 `Never end` 里的命令，正文点名是哪个，它还在运行 |
+
+最后一种的正文有两种说法：
+
+- `kill 4711 was about to end Xcode.`：受保护的没有收到信号。同一条命令里的其他进程不归这条通知管，照原来的规则算，可能已经结束。
+- `pkill -f cat did not run, because it would have ended 14 processes of 2 programs including Xcode.`：整条命令没有执行，一个都没结束。
+
 通知上有两个按钮：
 
 | 按钮 | 做什么 |
@@ -31,11 +44,11 @@
 | `Show` | 打开窗口，显示这一次的详情。直接点通知也一样 |
 | `Allow Next Time…` | 弹出密码框，输对了才放行。命令已经被拦掉，要在 60 秒内自己再执行一遍 |
 
-app 没开，或者没有允许它发通知时，由扩展代发：那种通知显示为「脚本编辑器」发的，没有这两个按钮，正文里写着放行用的命令。只关掉横幅、保留通知中心的，算已经通知过，不再代发。
+app 没开，或者没有允许它发通知时，由扩展代发：那种通知显示为「脚本编辑器」发的，标题只分 `Mass kill stopped` 与 `Protected program not ended` 两种，没有这两个按钮，正文里写着放行用的命令。只关掉横幅、保留通知中心的，算已经通知过，不再代发。
 
 ## 记录窗口
 
-菜单里选 `Show Events`。左边是记录，最新的在最上面；右边是详情：完整命令、为什么算太多、会结束哪些程序各几个、由谁启动、在哪个目录和 herdr 窗格。选中一条按 Command-C，复制整条命令。
+菜单里选 `Show Events`。左边是记录，最新的在最上面；右边是详情：完整命令、为什么拦（算太多，或碰到了受保护的哪一个）、会结束哪些程序各几个、由谁启动、在哪个目录和 herdr 窗格。选中一条按 Command-C，复制整条命令。
 
 工具栏的筛选：`All` 全部，`Stopped` 被拦的，`Recorded` 只记录的，`Let go` 因为放行或暂停而通过的。
 
@@ -57,7 +70,7 @@ app 没开，或者没有允许它发通知时，由扩展代发：那种通知�
 
 ## 确实要杀一大片
 
-菜单里选 `Allow Next Mass Kill…`，输密码，60 秒内执行那条命令。只放行一次。
+菜单里选 `Allow Next Mass Kill…`，输密码，60 秒内执行那条命令。只放行一次，受保护的 App 也包括在内。
 
 拿不准会命中谁，先看：`mass-kill-guard check pkill -f cat -u me -n`。它在匹配词后面发现像选项的东西时会提醒。
 

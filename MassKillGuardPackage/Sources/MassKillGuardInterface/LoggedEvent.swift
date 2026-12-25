@@ -109,7 +109,10 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
 
     /// - Parameter command: What stands for the command, where there is less room.
     public func explanation(of command: String) -> String {
-        switch (outcome, layer) {
+        if let protectedProgramName {
+            return explanation(of: command, aimedAt: protectedProgramName)
+        }
+        return switch (outcome, layer) {
         case (.stopped, .launch): "\(command) would have ended \(summary)"
         // Some of them have ended before there were too many.
         case (.stopped, .signal): "\(command) was stopped while it tried to end \(summary)"
@@ -119,7 +122,54 @@ public struct LoggedEvent: Codable, Equatable, Sendable {
         }
     }
 
+    private func explanation(of command: String, aimedAt protectedProgramName: String) -> String {
+        let target = processCount > 1 ? "\(summary) including \(protectedProgramName)" : protectedProgramName
+        return switch (outcome, layer) {
+        case (.stopped, .launch): "\(command) did not run, because it would have ended \(target)"
+        // Everything in such an event was spared, and nothing else is a part of it.
+        case (.stopped, .signal): "\(command) was about to end \(target)"
+        case (.observed, _): "\(command) aimed at \(target) and was only recorded"
+        case (.allowed, _): "\(command) aimed at \(target) and went ahead because it was allowed"
+        case (.paused, _): "\(command) aimed at \(target) and went ahead during a pause"
+        }
+    }
+
     public var summary: String {
         "\(processCount) process\(processCount == 1 ? "" : "es") of \(programs.count) program\(programs.count == 1 ? "" : "s")"
+    }
+
+    // MARK: - Names
+
+    /// What people call the program that is set to be protected, or `nil` when the
+    /// event is about how much would have ended. That it was spared is only true if
+    /// the event was stopped.
+    public var protectedProgramName: String? {
+        // The log has a case of `Verdict.Reason` as Swift prints it.
+        let beginning = "protectedProgram("
+        guard reason.hasPrefix(beginning), reason.hasSuffix(")") else {
+            return nil
+        }
+        let path = String(reason.dropFirst(beginning.count).dropLast())
+        let name = Self.showingControlCharacters(in: Self.programName(at: path))
+        return name.count > Self.longestName ? name.prefix(Self.longestName - 1) + "…" : name
+    }
+
+    /// Whoever makes an app chooses its name.
+    private static let longestName = 40
+
+    /// What people call the program at a path: an app without its extension, and
+    /// not the version of a program that keeps each of them in a file or folder of
+    /// its own.
+    public static func programName(at path: String) -> String {
+        let components = path.split(separator: "/")
+        let name = components.last { component in
+            // The name of an app can be a number.
+            component.hasSuffix(".app")
+                || component.wholeMatch(of: /v?[0-9]+([.-][0-9A-Za-z]+)*/) == nil && !["versions", "bin"].contains(component.lowercased())
+        } ?? components.last
+        guard let name else {
+            return path
+        }
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : String(name)
     }
 }

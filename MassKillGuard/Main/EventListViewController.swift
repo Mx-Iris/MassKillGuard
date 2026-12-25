@@ -179,7 +179,7 @@ final class EventListViewController: NSTableViewController {
         guard emptiness == .noMatches else {
             configuration.image = NSImage(systemSymbolName: "checkmark.shield", accessibilityDescription: nil)
             configuration.text = "Nothing was stopped yet"
-            configuration.secondaryText = "What would end too many programs shows up here."
+            configuration.secondaryText = "What would end too many programs or a protected one shows up here."
             return configuration
         }
         configuration.image = NSImage(systemSymbolName: "line.3.horizontal.decrease", accessibilityDescription: nil)

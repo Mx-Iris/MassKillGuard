@@ -227,7 +227,7 @@ struct ServiceRequestTests {
         let service = try ServiceFixture()
         let app = try await service.connect()
         #expect(await app.failure { $0.allowNextKill(within: 60, authorization: credential, reply: $1) } == nil)
-        #expect(service.gate.prompts.values == ["This lets one mass kill go ahead within 1 minute."])
+        #expect(service.gate.prompts.values == ["This lets one mass kill go ahead within 1 minute, or one kill of what is protected."])
         let end = try #require(try await app.status().nextKillAllowedUntil)
         #expect(50 ... 60 ~= end.timeIntervalSinceNow)
         #expect(service.context.pass.use())
@@ -239,7 +239,7 @@ struct ServiceRequestTests {
         let service = try ServiceFixture()
         let app = try await service.connect()
         #expect(await app.failure { $0.pause(for: 900, authorization: credential, reply: $1) } == nil)
-        #expect(service.gate.prompts.values == ["No mass kill is stopped for 15 minutes."])
+        #expect(service.gate.prompts.values == ["No kill is stopped for 15 minutes, not even of what is protected."])
         let end = try #require(service.context.pause.endDate())
         #expect(890 ... 900 ~= end.timeIntervalSinceNow)
 

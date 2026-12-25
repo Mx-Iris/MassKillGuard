@@ -37,17 +37,23 @@ enum UserNotifier {
         guard let user = loggedInUser() else {
             return
         }
-        let place = event.herdrPane.map { "herdr pane \($0)" } ?? event.workingDirectory.map { "in \($0)" }
-        let body = [event.explanation, place, "To allow it: sudo mass-kill-guard allow"]
-            .compactMap(\.self).joined(separator: ". ")
+        let (title, body) = texts(about: event)
         // Starting these programs asks the guard itself, so never wait for them
         // while something waits for a decision.
         Thread.detachNewThread {
-            if Self.show(title: "Mass kill stopped", body: body, to: user) {
+            if Self.show(title: title, body: body, to: user) {
                 // Scripts/check-app.zsh reads this.
                 #log(.default, "guard: notification by=osascript command=\(event.shortCommand, privacy: .public)")
             }
         }
+    }
+
+    /// What the notification says.
+    static func texts(about event: LoggedEvent) -> (title: String, body: String) {
+        let place = event.herdrPane.map { "herdr pane \($0)" } ?? event.workingDirectory.map { "in \($0)" }
+        let body = [event.explanation, place, "To allow it: sudo mass-kill-guard allow"]
+            .compactMap(\.self).joined(separator: ". ")
+        return (event.protectedProgramName == nil ? "Mass kill stopped" : "Protected program not ended", body)
     }
 
     /// The user at the screen, or `nil` at the login window.

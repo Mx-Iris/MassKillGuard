@@ -1,5 +1,6 @@
 import MassKillGuardCore
 import MassKillGuardInterface
+import System
 
 /// What new settings turn into, for whoever enters the password.
 ///
@@ -18,16 +19,26 @@ struct SettingsChange: CustomStringConvertible {
     var description: String {
         let commands = Self.difference(from: Self.commands(of: old), to: Self.commands(of: new)) { CommandText.text(of: $0) }
         let agents = Self.difference(from: Self.agents(of: old), to: Self.agents(of: new)) { $0 }
+        let (oldApps, newApps) = (Self.apps(of: old), Self.apps(of: new))
+        let removedApps = oldApps.filter { newApps[$0.key] == nil }
+        let addedApps = newApps.filter { oldApps[$0.key] == nil }
+        let narrowedApps = newApps.filter { $0.value.scope == .mainProcess && oldApps[$0.key]?.scope == .allProcesses }
+        let widenedApps = newApps.filter { $0.value.scope == .allProcesses && oldApps[$0.key]?.scope == .mainProcess }
         let changes: [String?] = [
             // What is not protected any more comes first: nothing can push it
             // out of sight.
+            Self.describeLoss(of: Self.paths(of: removedApps), isEverything: newApps.isEmpty, verb: "protect", noun: "app"),
             Self.describeLoss(of: commands.removed, isEverything: Self.commands(of: new).isEmpty, verb: "protect", noun: "command"),
+            // A loss too: the other processes of these are not protected any more.
+            Self.describeScope("only the main process", of: Self.paths(of: narrowedApps)),
             Self.describeLoss(of: agents.removed, isEverything: Self.agents(of: new).isEmpty, verb: "recognize", noun: "agent"),
             old.signalMode == new.signalMode ? nil : new.signalMode == .enforce ? "stop other signals too" : "only record other signals",
             old.policy.programLimit == new.policy.programLimit ? nil : Self.describeLimit(new.policy.programLimit, "programs"),
             old.policy.agentSessionLimit == new.policy.agentSessionLimit
                 ? nil : Self.describeLimit(new.policy.agentSessionLimit, "agent sessions"),
             old.policy.windowSeconds == new.policy.windowSeconds ? nil : Self.describeWindow(new.policy.windowSeconds),
+            Self.describeGain(of: Self.paths(of: addedApps), verb: "protect", noun: "app"),
+            Self.describeScope("all processes", of: Self.paths(of: widenedApps)),
             Self.describeGain(of: commands.added, verb: "protect", noun: "command"),
             Self.describeGain(of: agents.added, verb: "recognize", noun: "agent"),
         ]
@@ -64,6 +75,21 @@ struct SettingsChange: CustomStringConvertible {
         configuration.policy.agentProgramNames.filter { !$0.isEmpty }
     }
 
+    /// By the paths that can be compared, so that it is no change when the same app
+    /// is written differently.
+    private static func apps(of configuration: GuardConfiguration) -> [FilePath: ProtectedApp] {
+        Dictionary(configuration.policy.protectedApps.map { ($0.canonicalPath, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The places of apps, short enough that no name of an app is cut off at its end.
+    private static func paths(of apps: [FilePath: ProtectedApp]) -> [String] {
+        apps.values.map(\.path.string).sorted().map { path in
+            // The end tells which app it is.
+            let scalars = path.unicodeScalars
+            return scalars.count > lengthLimit ? "…" + String(String.UnicodeScalarView(scalars.suffix(lengthLimit - 1))) : path
+        }
+    }
+
     /// Compares the names themselves, because two of them can look the same.
     private static func difference<Name: Hashable>(
         from old: Set<Name>, to new: Set<Name>, text: (Name) -> String
@@ -82,6 +108,10 @@ struct SettingsChange: CustomStringConvertible {
 
     private static func describeGain(of names: [String], verb: String, noun: String) -> String? {
         names.isEmpty ? nil : "\(verb) \(names.count) more \(noun)\(names.count == 1 ? "" : "s"): \(list(names))"
+    }
+
+    private static func describeScope(_ scope: String, of paths: [String]) -> String? {
+        paths.isEmpty ? nil : "protect \(scope) of \(paths.count) app\(paths.count == 1 ? "" : "s"): \(list(paths))"
     }
 
     private static func list(_ names: [String]) -> String {

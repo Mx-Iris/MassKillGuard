@@ -341,8 +341,11 @@ interfaceIsDrawn() {
             [[ -s pictures/$needed ]] || { print "there is no $needed"; return 1; }
         done
     done
-    for event in launch signal long-command one-program without-pane long-directory without-place; do
+    for event in launch signal long-command one-program without-pane long-directory without-place protected-{launch,signal}; do
         grep -qFx '[Show] [Allow Next Time…]' pictures/notification-$event.txt || { print "there is no notification-$event.txt with both buttons"; return 1; }
+    done
+    for event in protected-{launch,signal}; do
+        grep -qFx 'Protected program not ended' pictures/notification-$event.txt || { print "notification-$event.txt does not say that the program was not ended"; return 1; }
     done
     if grep -l sudo pictures/notification-*.txt; then print "a notification with a button tells how to do without"; return 1; fi
     [[ -s pictures/log-light.png ]] || { print "there is no picture of the real log"; return 1; }

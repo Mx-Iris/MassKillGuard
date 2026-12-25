@@ -48,14 +48,14 @@ public struct EventDetails: Equatable, Sendable {
             ? command.prefix(Self.longestCommand) + "…\n(Copy the event in the list to get the whole command.)" : command
         explanation = [Self.origin(of: event), Self.cause(of: event), Self.consequence(of: event)]
             .compactMap(\.self).joined(separator: " ")
-        programs = event.programs.map { Program(name: Self.programName(at: $0), path: $0, processCount: $1) }
+        programs = event.programs.map { Program(name: LoggedEvent.programName(at: $0), path: $0, processCount: $1) }
             .sorted { ($1.processCount, $0.name, $0.path) < ($0.processCount, $1.name, $1.path) }
 
         let date = event.date.formatted(Date.FormatStyle(date: .long, time: .standard, locale: locale, timeZone: timeZone))
         facts = [Fact(title: "When", value: date)]
         if !event.ancestors.isEmpty {
             facts.append(Fact(
-                title: "Started by", value: event.ancestors.map(Self.programName).joined(separator: " ← "),
+                title: "Started by", value: event.ancestors.map(LoggedEvent.programName).joined(separator: " ← "),
                 explanation: event.ancestors.joined(separator: "\n")
             ))
         }
@@ -78,6 +78,7 @@ public struct EventDetails: Equatable, Sendable {
     private static func title(of event: LoggedEvent) -> String {
         switch (event.outcome, event.layer) {
         case (.stopped, .launch): "Stopped before it could start"
+        case (.stopped, .signal) where event.protectedProgramName != nil: "Protected program not ended"
         case (.stopped, .signal): "Stopped once there were too many"
         case (.observed, _): "Only recorded"
         case (.allowed, _): "Went ahead because it was allowed"
@@ -91,6 +92,9 @@ public struct EventDetails: Equatable, Sendable {
         case .launch:
             "This command looks for processes by itself and ends all that it finds. "
                 + "Before it could start, the guard worked out which ones those are: \(event.summary)."
+        // Each of these is judged alone, so there is nothing to count.
+        case .signal where event.protectedProgramName != nil:
+            "This program tried to end \(event.summary) by sending \(event.processCount == 1 ? "a signal" : "signals")."
         case .signal:
             "This program ended other processes one after the other, by sending a signal to each. "
                 + "The guard counts such signals together when they follow each other closely. They went to \(event.summary)."
@@ -100,6 +104,11 @@ public struct EventDetails: Equatable, Sendable {
     /// Why that was too much, or `nil` when a version of the guard wrote it down
     /// that this app does not know.
     private static func cause(of event: LoggedEvent) -> String? {
+        if let name = event.protectedProgramName {
+            return event.processCount == 1
+                ? "\(name) is set to be protected."
+                : "Among them is \(name), which is set to be protected."
+        }
         // The log has a case of `Verdict.Reason` as Swift prints it.
         guard let match = event.reason.wholeMatch(of: /(\w+)\((.*)\)/.dotMatchesNewlines()) else {
             return nil
@@ -116,36 +125,28 @@ public struct EventDetails: Equatable, Sendable {
             return isSignal
                 ? "When they got to \(value) sessions of agents, that was too much."
                 : "Among them are \(value) sessions of agents, which is too much."
-        case "protectedProgram":
-            return "Among them is \(programName(at: value)), which is set to be protected."
         default:
             return nil
         }
     }
 
     private static func consequence(of event: LoggedEvent) -> String {
-        switch (event.outcome, event.layer) {
+        let isAboutProtection = event.protectedProgramName != nil
+        return switch (event.outcome, event.layer) {
         case (.stopped, .launch): "The command did not run, so nothing was ended."
+        case (.stopped, .signal) where isAboutProtection:
+            event.processCount == 1
+                ? "The signal did not reach it, so it still runs."
+                : "No signal reached it or anything else that is protected, so all of that still runs."
         case (.stopped, .signal): "The guard stopped the signals from then on. What they had reached before may have ended."
+        // Whatever is protected is always stopped by now, so only an older version
+        // has written this down.
+        case (.observed, _) where isAboutProtection: "At that time the guard only recorded this, so nothing was stopped."
         case (.observed, _): "The guard is set to only record this, so nothing was stopped."
+        case (.allowed, _) where isAboutProtection:
+            "Somebody had allowed the next kill, and this one has used that up, so nothing was stopped."
         case (.allowed, _): "Somebody had allowed one mass kill, and this one has used that up, so nothing was stopped."
         case (.paused, _): "The guard was paused, so nothing was stopped."
         }
-    }
-
-    // MARK: - Names
-
-    /// What people call the program at a path: an app without its extension, and
-    /// not the version of a program that keeps each of them in a file or folder of
-    /// its own.
-    static func programName(at path: String) -> String {
-        let components = path.split(separator: "/")
-        let name = components.last { component in
-            component.wholeMatch(of: /v?[0-9]+([.-][0-9A-Za-z]+)*/) == nil && !["versions", "bin"].contains(component.lowercased())
-        } ?? components.last
-        guard let name else {
-            return path
-        }
-        return name.hasSuffix(".app") ? String(name.dropLast(4)) : String(name)
     }
 }

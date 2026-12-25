@@ -5,12 +5,13 @@ import Testing
 
 /// A mass kill about which everything is known, unless a test says otherwise.
 private func event(
-    _ layer: LoggedEvent.Layer = .launch, commandLine: [String] = ["pkill", "-f", "cat"], directory: String? = "/Users/somebody/Project",
-    herdrPane: String? = "w2A:p1", ancestors: [String] = ["/bin/zsh", "/Users/somebody/.local/share/claude/versions/2.0.14", "/sbin/launchd"],
+    _ layer: LoggedEvent.Layer = .launch, reason: String = "manyPrograms(2)", commandLine: [String] = ["pkill", "-f", "cat"],
+    directory: String? = "/Users/somebody/Project", herdrPane: String? = "w2A:p1",
+    ancestors: [String] = ["/bin/zsh", "/Users/somebody/.local/share/claude/versions/2.0.14", "/sbin/launchd"],
     programs: [String: Int] = ["/bin/cat": 2, "/Applications/Xcode.app": 12]
 ) -> LoggedEvent {
     LoggedEvent(
-        date: Date(timeIntervalSince1970: 1_800_014_400.75), layer: layer, outcome: .stopped, reason: "manyPrograms(2)",
+        date: Date(timeIntervalSince1970: 1_800_014_400.75), layer: layer, outcome: .stopped, reason: reason,
         commandLine: commandLine, user: 501, workingDirectory: directory, herdrPane: herdrPane, ancestors: ancestors, programs: programs
     )
 }
@@ -35,6 +36,51 @@ struct EventNotificationTests {
         let notification = notification(about: event(layer))
         #expect(notification.title == title)
         #expect(notification.body == body)
+    }
+
+    @Test("a protected program is named, and the two ways to stop it are told apart", arguments: [
+        (
+            LoggedEvent.Layer.signal, ["kill", "4711"], "/Applications/Xcode.app", ["/Applications/Xcode.app": 1],
+            "kill 4711 was about to end Xcode.\nStarted by claude in herdr pane w2A:p1."
+        ),
+        (
+            .signal, ["kill", "4711", "4712"], "/Applications/Xcode.app", ["/Applications/Xcode.app": 1, "/opt/homebrew/bin/herdr": 1],
+            "kill 4711 4712 was about to end 2 processes of 2 programs including Xcode.\nStarted by claude in herdr pane w2A:p1."
+        ),
+        // One that is inside of another app has its own name, and not that of the other one.
+        (
+            .signal, ["kill", "4711"], "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app", ["/Applications/Xcode.app": 1],
+            "kill 4711 was about to end Simulator.\nStarted by claude in herdr pane w2A:p1."
+        ),
+        (
+            .launch, ["killall", "herdr"], "/opt/homebrew/bin/herdr", ["/opt/homebrew/bin/herdr": 1],
+            "killall herdr did not run, because it would have ended herdr.\nStarted by claude in herdr pane w2A:p1."
+        ),
+        (
+            .launch, ["pkill", "-f", "cat"], "/Applications/Xcode.app", ["/bin/cat": 2, "/Applications/Xcode.app": 12],
+            "pkill -f cat did not run, because it would have ended 14 processes of 2 programs including Xcode.\n"
+                + "Started by claude in herdr pane w2A:p1."
+        ),
+    ] as [(LoggedEvent.Layer, [String], String, [String: Int], String)])
+    func protectedProgram(layer: LoggedEvent.Layer, commandLine: [String], path: String, programs: [String: Int], body: String) {
+        let notification = notification(about: event(
+            layer, reason: "protectedProgram(\(path))", commandLine: commandLine, programs: programs
+        ))
+        #expect(notification.title == "Protected program not ended")
+        #expect(notification.body == body)
+    }
+
+    @Test("the name of a protected program cannot make the notification long or change its lines", arguments: [
+        ("a\nb", #"a\u{a}b"#),
+        (String(repeating: "a", count: 1000), String(repeating: "a", count: 39) + "…"),
+        ("A (B)", "A (B)"),
+    ])
+    func protectedProgramName(name: String, shown: String) {
+        let event = event(
+            .signal, reason: "protectedProgram(/Applications/\(name).app)", commandLine: ["kill", "4711"], directory: nil, herdrPane: nil,
+            ancestors: [], programs: ["/Applications/\(name).app": 1]
+        )
+        #expect(notification(about: event).body == "kill 4711 was about to end \(shown).")
     }
 
     @Test("without a pane it says the directory, and without that only who it was", arguments: [

@@ -12,7 +12,8 @@ public final class GuardModel {
     public enum State: Equatable, Sendable {
         /// Everything that is too much is stopped.
         case protecting
-        /// `pkill` and `killall` are stopped, other signals are only recorded.
+        /// `pkill` and `killall` are stopped, other signals are only recorded unless they
+        /// are sent to something that is protected.
         case observing
         /// Nothing is stopped until then.
         case paused(until: Date)

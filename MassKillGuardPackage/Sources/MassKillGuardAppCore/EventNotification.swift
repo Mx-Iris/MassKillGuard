@@ -1,7 +1,7 @@
 public import Foundation
 public import MassKillGuardInterface
 
-/// What a notification about a mass kill says.
+/// What a notification about something that was stopped says.
 public struct EventNotification: Equatable, Sendable {
     /// What its buttons do.
     public enum Action: String, CaseIterable, Sendable {
@@ -50,6 +50,7 @@ public struct EventNotification: Equatable, Sendable {
         groupIdentifier = String(Self.group(of: event).prefix(Self.longestGroupIdentifier))
         // The details say the same in more words.
         title = switch event.layer {
+        case _ where event.protectedProgramName != nil: "Protected program not ended"
         case .launch: "Mass kill stopped before it began"
         case .signal: "Mass kill stopped partway"
         }
@@ -78,7 +79,7 @@ public struct EventNotification: Equatable, Sendable {
     /// The closest program that somebody would recognize. A shell is behind nearly
     /// every command.
     private static func starter(of event: LoggedEvent) -> String? {
-        let names = event.ancestors.map(EventDetails.programName)
+        let names = event.ancestors.map(LoggedEvent.programName)
         return names.first { !intermediaries.contains($0) } ?? names.first { $0 != "launchd" }
     }
 
