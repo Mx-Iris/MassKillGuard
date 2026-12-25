@@ -38,6 +38,34 @@ struct ProtectionTests {
     }
 }
 
+@Suite("Which events the user is told about")
+struct NotifiedEventTests {
+    private func event(_ reason: String, herdrPane: String? = nil) -> LoggedEvent {
+        LoggedEvent(
+            date: Date(timeIntervalSince1970: 1_800_014_400), layer: .signal, outcome: .stopped, reason: reason,
+            commandLine: ["kill", "4711"], user: 501, workingDirectory: nil, herdrPane: herdrPane, ancestors: [], programs: [:]
+        )
+    }
+
+    @Test("what was protected and what was too much are mentioned once each, although they have one source", arguments: ["w1:p1", nil])
+    func twoKinds(herdrPane: String?) async throws {
+        let directory = try TemporaryDirectory()
+        let notified = Recorder<String>()
+        let context = GuardContext(
+            paths: directory.paths, configuration: ConfigurationStore(url: directory.paths.configuration)
+        ) { notified.add($0.reason) }
+        let (tooMuch, protected) = ("manyPrograms(5)", "protectedProgram(/Applications/Xcode.app)")
+        for reason in [tooMuch, protected, tooMuch, protected] {
+            context.report(event(reason, herdrPane: herdrPane), source: 50)
+        }
+        // They are reported in order, so nothing comes after this one.
+        context.report(event("severalAgentSessions(2)", herdrPane: "another"), source: 60)
+        #expect(await eventually { notified.values.contains("severalAgentSessions(2)") })
+        #expect(notified.values == [tooMuch, protected, "severalAgentSessions(2)"])
+        withExtendedLifetime(directory) {}
+    }
+}
+
 @Suite("Signals that make up one event")
 struct SignalBurstsTests {
     @Test("what was spared because it is protected is told apart from what was too much")
@@ -103,6 +131,47 @@ struct ProtectedAppTextTests {
             let app = ProtectedApp(path: FilePath("\(start)/App/System/Applications/Safari.app"))
             #expect(ProtectedAppText.text(of: [app]) == "Safari")
         }
+    }
+
+    @Test("an app whose process cannot be recognized is said not to be protected", arguments: ProtectedApp.Scope.allCases)
+    func unrecognizableApps(scope: ProtectedApp.Scope) throws {
+        try withApps("Script.app/Contents/MacOS", "Game.app/Wrapper/Game.app") { directory in
+            let contents = directory.appending("Script.app/Contents")
+            try write(["CFBundleExecutable": "launcher"], to: contents.appending("Info.plist"))
+            try write("#!/bin/sh\nexec java", to: contents.appending("MacOS/launcher"))
+            #expect(ProtectedAppText.text(of: [ProtectedApp(path: directory.appending("Script.app"), scope: scope)])
+                == "Script (not protected, it starts with a script)")
+            #expect(ProtectedAppText.text(of: [ProtectedApp(path: directory.appending("Game.app"), scope: scope)])
+                == "Game (not protected, an iPhone app)")
+        }
+    }
+
+    @Test("nothing is claimed about an app whose main program cannot be told", arguments: [
+        // The program is there, but no script.
+        ["CFBundleExecutable": "program"],
+        ["CFBundleExecutable": "missing"], ["CFBundleExecutable": ""], ["CFBundleName": "App"], nil,
+        // Only a program in the folder for programs is the main one.
+        ["CFBundleExecutable": "../script"], ["CFBundleExecutable": ".."],
+    ] as [[String: String]?])
+    func unknownMainProgram(properties: [String: String]?) throws {
+        try withApps("App.app/Contents/MacOS", "App.app/Wrapper") { directory in
+            let contents = directory.appending("App.app/Contents")
+            try write("\u{7F}not a script", to: contents.appending("MacOS/program"))
+            try write("#!/bin/sh", to: contents.appending("MacOS/helper"))
+            try write("#!/bin/sh", to: contents.appending("script"))
+            if let properties {
+                try write(properties, to: contents.appending("Info.plist"))
+            }
+            #expect(ProtectedAppText.text(of: [ProtectedApp(path: directory.appending("App.app"))]) == "App")
+        }
+    }
+
+    private func write(_ text: String, to file: FilePath) throws {
+        try Data(text.utf8).write(to: URL(filePath: file.string))
+    }
+
+    private func write(_ properties: [String: String], to file: FilePath) throws {
+        try PropertyListSerialization.data(fromPropertyList: properties, format: .xml, options: 0).write(to: URL(filePath: file.string))
     }
 
     @Test("an app in a folder that nobody may look into is not called gone")

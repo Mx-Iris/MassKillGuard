@@ -46,11 +46,33 @@ struct ProtectedAppTests {
         #expect(!simulator.protects("/Applications/Xcode.app/Contents/MacOS/Xcode"))
     }
 
-    @Test("an app for the iPhone has its main executable in a wrapper")
-    func wrappedApp() {
-        let app = ProtectedApp(path: "/Applications/Game.app")
-        #expect(app.isMainExecutable("/Applications/Game.app/Wrapper/Game.app/Game"))
-        #expect(!app.isMainExecutable("/Applications/Game.app/Wrapper/Game.app/PlugIns/Widget.appex/Widget"))
+    @Test("a downloaded app that the system runs from another place is known by its name", arguments: [
+        "/private/var/folders", "/var/folders", "/System/Volumes/Data/private/var/folders",
+    ])
+    func translocatedApp(folders: String) {
+        let place = "\(folders)/ab/cd12/T/AppTranslocation/5C9A4C57-0000-4000-8000-000000000000/d"
+        let path: FilePath = "/Users/someone/Downloads/Notes+.app"
+        let (mainProcess, allProcesses) = (ProtectedApp(path: path), ProtectedApp(path: path, scope: .allProcesses))
+        let (main, helper) = (FilePath("\(place)/Notes+.app/Contents/MacOS/Notes+"), FilePath("\(place)/Notes+.app/Contents/Helpers/Helper"))
+        #expect(mainProcess.protects(main))
+        #expect(!mainProcess.protects(helper))
+        #expect(allProcesses.protects(main))
+        #expect(allProcesses.protects(helper))
+        for other in ["Notes.app/Contents/MacOS/Notes+", "Notes+.app.backup/Contents/MacOS/Notes+", "Notes+/Contents/MacOS/Notes+"] {
+            #expect(!mainProcess.protects(FilePath("\(place)/\(other)")))
+            #expect(!allProcesses.protects(FilePath("\(place)/\(other)")))
+        }
+    }
+
+    @Test("a folder that only looks like the one of the system changes nothing", arguments: [
+        "/Users/someone/AppTranslocation/5C9A4C57/d", "/private/tmp/AppTranslocation/5C9A4C57/d",
+        "/private/var/folders/ab/cd12/T/Mine/AppTranslocation/5C9A4C57/d", "/private/var/folders/ab/cd12/T/AppTranslocation/5C9A4C57",
+        "/private/var/folders/ab/cd12/T/AppTranslocation/5C9A4C57/e", "/private/var/folders/ab/cd12/T",
+        "/Users/someone/private/var/folders/ab/cd12/T/AppTranslocation/5C9A4C57/d",
+    ], ProtectedApp.Scope.allCases)
+    func otherTranslocation(place: String, scope: ProtectedApp.Scope) {
+        let app = ProtectedApp(path: "/Applications/Notes+.app", scope: scope)
+        #expect(!app.protects(FilePath("\(place)/Notes+.app/Contents/MacOS/Notes+")))
     }
 
     @Test("both ways to write the place of a system app mean the same", arguments: [

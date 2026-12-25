@@ -394,7 +394,8 @@ struct SettingsModelTests {
 
         #expect(settings.addProtectedApps(at: [directory.url("Link.app")]).isEmpty)
         #expect(settings.protectedApps == [ProtectedApp(path: directory.path.appending("Real.app"), scope: .allProcesses)])
-        #expect(settings.protectedAppRows.map(\.remark) == [nil])
+        // The real path was not in the settings before.
+        #expect(settings.protectedAppRows.map(\.remark) == ["Not protected until you apply this."])
         #expect(settings.canApply)
     }
 
@@ -487,7 +488,7 @@ struct SettingsModelTests {
         #expect(isSecondDone)
         var secondExpectation = firstExpectation
         secondExpectation.policy.protectedApps = [safari, xcode]
-        #expect(fake.requests.values.last == .apply(secondExpectation, authorization: Data([1])))
+        #expect(fake.requests.values.last == .apply(secondExpectation, authorization: Data([2])))
         #expect(settings.protectedApps == [safari, xcode])
         #expect(!settings.isEdited)
         #expect(fixture.model.status?.configuration == secondExpectation)
@@ -515,6 +516,47 @@ struct SettingsModelTests {
         #expect(rowsByName["Notes+"]?.scope == .mainProcess)
         #expect(rowsByName["Notes+"]?.isGone == true)
         #expect(rowsByName["a\\u{1b}[2J"]?.remark == "Not at /Nowhere/a\\u{1b}[2J.app any more")
+    }
+
+    @Test("an app that was only added yet is not protected, and the window says so until it is applied")
+    func remarkUntilApplied() throws {
+        let directory = try AppDirectory("Old.app/Contents/MacOS", "New.app/Contents/MacOS")
+        let (old, new) = (ProtectedApp(path: directory.path.appending("Old.app")), ProtectedApp(path: directory.path.appending("New.app")))
+        let fixture = Fixture(KillPolicy(protectedApps: [old]))
+        let settings = fixture.settings
+        #expect(settings.addProtectedApps(at: [directory.url("New.app")]).isEmpty)
+        settings.setScope(.allProcesses, of: old)
+        #expect(settings.protectedAppRows.map(\.name) == ["New", "Old"])
+        // Another scope is no reason to say that nothing is protected.
+        #expect(settings.protectedAppRows.map(\.remark) == ["Not protected until you apply this.", nil])
+
+        // What was taken out and put back is protected all the time.
+        settings.removeProtectedApps([old])
+        #expect(settings.addProtectedApps(at: [directory.url("Old.app")]).isEmpty)
+        #expect(settings.protectedAppRows.map(\.remark) == ["Not protected until you apply this.", nil])
+
+        fixture.change(to: KillPolicy(protectedApps: [old, new]))
+        #expect(settings.protectedAppRows.map(\.remark) == [nil, nil])
+    }
+
+    @Test("an app that cannot be protected says why, whether it is applied or not")
+    func unprotectableApps() throws {
+        let directory = try AppDirectory("Game.app/Wrapper/Game.app", "Script.app/Contents/MacOS")
+        let information = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleExecutable": "launcher"], format: .xml, options: 0
+        )
+        try information.write(to: directory.url("Script.app/Contents/Info.plist"))
+        try Data("#!/bin/sh".utf8).write(to: directory.url("Script.app/Contents/MacOS/launcher"))
+        let settings = Fixture().settings
+        #expect(settings.addProtectedApps(at: [directory.url("Game.app"), directory.url("Script.app")]).isEmpty)
+        let remarks = ["Not protected: iPhone apps run from another place.", "Not protected: it starts with a script."]
+        #expect(settings.protectedAppRows.map(\.remark) == remarks)
+        #expect(settings.protectedAppRows.map(\.isGone) == [false, false])
+        #expect(Fixture(KillPolicy(protectedApps: settings.protectedApps)).settings.protectedAppRows.map(\.remark) == remarks)
+
+        // An entry that never matches does not get any better when it is applied.
+        settings.protectedApps = [ProtectedApp(path: "/Nowhere/Mail.app")]
+        #expect(settings.protectedAppRows.map(\.remark) == ["Not at /Nowhere/Mail.app any more"])
     }
 
     // MARK: - The extension

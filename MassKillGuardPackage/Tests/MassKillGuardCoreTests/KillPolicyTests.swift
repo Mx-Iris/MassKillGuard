@@ -104,21 +104,21 @@ struct KillPolicyTests {
         #expect(program.path == simulator)
     }
 
-    @Test("the main process of a protected app may end what belongs to the app, and nobody else may")
-    func internalSignals() {
-        let policy = KillPolicy(protectedApps: [ProtectedApp(path: "/Applications/Xcode.app", scope: .allProcesses)])
-        #expect(policy.isInternalSignal(from: xcode, to: compiler))
-        #expect(!policy.isInternalSignal(from: compiler, to: xcode))
-        #expect(!policy.isInternalSignal(from: "/bin/zsh", to: compiler))
-        #expect(!policy.isInternalSignal(from: xcode, to: "/Applications/Notes+.app/Contents/MacOS/Notes+"))
-        #expect(!policy.isInternalSignal(from: "/Applications/Xcode-26.6.0.app/Contents/MacOS/Xcode", to: compiler))
-        #expect(!KillPolicy().isInternalSignal(from: xcode, to: compiler))
+    @Test("when an app and the one around it are both protected, the inner one is named")
+    func innermostApp() {
+        let simulator: FilePath = "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app"
+        let executable: FilePath = "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator"
+        let (outer, inner) = (ProtectedApp(path: "/Applications/Xcode.app", scope: .allProcesses), ProtectedApp(path: simulator))
+        for apps in [[outer, inner], [inner, outer]] {
+            let target = KillPolicy(protectedApps: apps).target(100, executablePath: executable, arguments: [], herdrPane: nil)
+            #expect(target.protection?.path == simulator)
+        }
     }
 }
 
 @Suite("What a command would do")
 struct KillPlanTests {
-    private func plan(_ others: [RunningProcess], user: UInt32 = 501) throws -> KillPlan {
+    private func plan(_ others: [RunningProcess], user: UInt32 = 501, policy: KillPolicy = KillPolicy()) throws -> KillPlan {
         let snapshot = ProcessSnapshot([
             .fixture(1, "/sbin/launchd", parent: 0, user: 0),
             .fixture(10, "claude", pane: "w1:p1"),
@@ -126,7 +126,7 @@ struct KillPlanTests {
             .fixture(12, "pkill", parent: 11, user: user),
         ] + others)
         let command = try #require(KillCommand(tool: .pkill, arguments: ["-f", "tool"]))
-        return try #require(KillPlan(command, runBy: 12, in: snapshot, policy: KillPolicy()))
+        return try #require(KillPlan(command, runBy: 12, in: snapshot, policy: policy))
     }
 
     private func tools(parent: ProcessIdentifier, user: UInt32 = 501) -> [RunningProcess] {
@@ -136,6 +136,17 @@ struct KillPlanTests {
     @Test("ending many programs of others is denied")
     func strangers() throws {
         #expect(try plan(tools(parent: 1)).verdict == .deny(.manyPrograms(8)))
+    }
+
+    @Test("a single protected app among a few others is too much")
+    func protectedApp() throws {
+        let app = RunningProcess.fixture(50, "/Applications/Some tool.app/Contents/MacOS/Some tool")
+        let others = Array(tools(parent: 1).prefix(2))
+        let policy = KillPolicy(protectedApps: [ProtectedApp(path: "/Applications/Some tool.app")])
+        #expect(try plan(others + [app], policy: policy).verdict
+            == .deny(.protectedProgram(ProgramIdentity(executablePath: "/Applications/Some tool.app/Contents/MacOS/Some tool"))))
+        #expect(try plan(others, policy: policy).verdict == .allow)
+        #expect(try plan(others + [app]).verdict == .allow)
     }
 
     @Test("ending what the same shell has started is tidying up")
